@@ -285,4 +285,35 @@ test('builds term comparisons with higher, lower, equal, and single-term statuse
         diffAsc.map((row) => row.difference),
         [-3.25, 0, 3.25, null, null, null],
     );
+
+    // Sorting by base or compare learner count defaults to descending with null rows last.
+    assert.equal(defaultComparisonSortDirection('base_exam_count'), 'descending');
+    assert.equal(defaultComparisonSortDirection('compare_exam_count'), 'descending');
+
+    const byBaseCountDesc = sortComparisonRows(compared, {
+        key: 'base_exam_count',
+        direction: 'descending',
+    });
+    assert.deepEqual(
+        byBaseCountDesc.map((row) => row.base_exam_count),
+        [24, 20, 10, 5, 4, null],
+    );
+
+    const byCompareCountDesc = sortComparisonRows(compared, {
+        key: 'compare_exam_count',
+        direction: 'descending',
+    });
+    assert.deepEqual(
+        byCompareCountDesc.map((row) => row.compare_exam_count),
+        [22, 18, 14, 12, null, null],
+    );
+
+    const byCompareCountAsc = sortComparisonRows(compared, {
+        key: 'compare_exam_count',
+        direction: 'ascending',
+    });
+    assert.deepEqual(
+        byCompareCountAsc.map((row) => row.compare_exam_count),
+        [12, 14, 18, 22, null, null],
+    );
 });

@@ -3424,7 +3424,7 @@ textarea {
     border-spacing: 0;
 }
 .final-averages-compare-table {
-    min-inline-size: 32rem;
+    min-inline-size: 40rem;
 }
 .final-averages-thead {
     position: sticky;

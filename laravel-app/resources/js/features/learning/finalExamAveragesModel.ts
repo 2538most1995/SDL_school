@@ -3,6 +3,12 @@ export const subjectTypes = {
     elective: 'วิชาเลือก',
 } as const;
 
+export const educationLevels = [
+    { value: '1', label: 'ประถมศึกษา' },
+    { value: '2', label: 'มัธยมศึกษาตอนต้น' },
+    { value: '3', label: 'มัธยมศึกษาตอนปลาย' },
+] as const;
+
 export type SubjectType = keyof typeof subjectTypes;
 
 export type FinalExamAverageRow = {
@@ -45,7 +51,9 @@ export type ComparisonSortKey =
     | 'subject'
     | 'level'
     | 'subject_type'
+    | 'base_exam_count'
     | 'base_average'
+    | 'compare_exam_count'
     | 'compare_average'
     | 'difference';
 
@@ -104,7 +112,11 @@ export function defaultAverageSortDirection(key: AverageSortKey): SortDirection 
 }
 
 export function defaultComparisonSortDirection(key: ComparisonSortKey): SortDirection {
-    return key === 'base_average' || key === 'compare_average' || key === 'difference'
+    return key === 'base_exam_count'
+        || key === 'base_average'
+        || key === 'compare_exam_count'
+        || key === 'compare_average'
+        || key === 'difference'
         ? 'descending'
         : 'ascending';
 }
@@ -365,8 +377,16 @@ export function sortComparisonRows(
             case 'subject_type':
                 primary = compareSubjectType(left.subject_type, right.subject_type, sort.direction);
                 break;
+            case 'base_exam_count':
+                primary = compareNullableNumber(left.base_exam_count, right.base_exam_count, sort.direction)
+                    || compareNullableNumber(left.compare_exam_count, right.compare_exam_count, sort.direction);
+                break;
             case 'base_average':
                 primary = compareNullableNumber(left.base_average, right.base_average, sort.direction);
+                break;
+            case 'compare_exam_count':
+                primary = compareNullableNumber(left.compare_exam_count, right.compare_exam_count, sort.direction)
+                    || compareNullableNumber(left.base_exam_count, right.base_exam_count, sort.direction);
                 break;
             case 'compare_average':
                 primary = compareNullableNumber(left.compare_average, right.compare_average, sort.direction);

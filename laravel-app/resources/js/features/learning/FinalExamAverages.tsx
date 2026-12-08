@@ -10,6 +10,7 @@ import {
     buildComparisonRows,
     defaultAverageSortDirection,
     defaultComparisonSortDirection,
+    educationLevels,
     filterComparisonRows,
     pickDefaultComparisonTerms,
     sortAverageRows,
@@ -106,10 +107,11 @@ function FinalExamAveragesAction({ district, ...filters }: ReportFilters & { dis
 }
 
 function FinalExamAveragesDialog({
-    district, initialTerm, initialTerms, level, group, levelName, groupName, close,
+    district, initialTerm, initialTerms, level, group, groupName, close,
 }: ReportFilters & { district: string | null; close: () => void }) {
     const dialogTitle = useId();
     const [term, setTerm] = useState(initialTerm);
+    const [selectedLevel, setSelectedLevel] = useState(level);
     const [subjectType, setSubjectType] = useState<SubjectType | ''>('');
     const [comparing, setComparing] = useState(false);
     const [baseTerm, setBaseTerm] = useState('');
@@ -120,8 +122,8 @@ function FinalExamAveragesDialog({
     const [sortAnnouncement, setSortAnnouncement] = useState('');
 
     const report = useQuery({
-        queryKey: finalExamAveragesQueryKey(district, term, subjectType, level, group),
-        queryFn: ({ signal }) => fetchFinalExamAverages(district, term, subjectType, level, group, signal),
+        queryKey: finalExamAveragesQueryKey(district, term, subjectType, selectedLevel, group),
+        queryFn: ({ signal }) => fetchFinalExamAverages(district, term, subjectType, selectedLevel, group, signal),
         enabled: !comparing,
         meta: { loadingIndicator: 'silent' },
         refetchOnWindowFocus: false,
@@ -158,8 +160,8 @@ function FinalExamAveragesDialog({
         && effectiveBaseTerm !== effectiveCompareTerm;
 
     const baseReport = useQuery({
-        queryKey: finalExamAveragesQueryKey(district, effectiveBaseTerm, subjectType, level, group),
-        queryFn: ({ signal }) => fetchFinalExamAverages(district, effectiveBaseTerm, subjectType, level, group, signal),
+        queryKey: finalExamAveragesQueryKey(district, effectiveBaseTerm, subjectType, selectedLevel, group),
+        queryFn: ({ signal }) => fetchFinalExamAverages(district, effectiveBaseTerm, subjectType, selectedLevel, group, signal),
         enabled: canQueryComparison,
         meta: { loadingIndicator: 'silent' },
         refetchOnWindowFocus: false,
@@ -167,8 +169,8 @@ function FinalExamAveragesDialog({
     });
 
     const compareReport = useQuery({
-        queryKey: finalExamAveragesQueryKey(district, effectiveCompareTerm, subjectType, level, group),
-        queryFn: ({ signal }) => fetchFinalExamAverages(district, effectiveCompareTerm, subjectType, level, group, signal),
+        queryKey: finalExamAveragesQueryKey(district, effectiveCompareTerm, subjectType, selectedLevel, group),
+        queryFn: ({ signal }) => fetchFinalExamAverages(district, effectiveCompareTerm, subjectType, selectedLevel, group, signal),
         enabled: canQueryComparison,
         meta: { loadingIndicator: 'silent' },
         refetchOnWindowFocus: false,
@@ -198,7 +200,7 @@ function FinalExamAveragesDialog({
         return sortComparisonRows(filtered, comparisonSort);
     }, [comparisonRows, comparisonFilter, comparisonSort]);
 
-    const scope = [levelName, groupName].filter(Boolean).join(' · ');
+    const scope = groupName;
     const waitingNormal = !comparing && (report.isPending || report.isPlaceholderData);
     const waitingCompare = canQueryComparison && (
         baseReport.isPending
@@ -288,12 +290,18 @@ function FinalExamAveragesDialog({
                 {scope && <p className="final-averages-scope mt-1 text-sm font-medium">{scope}</p>}
 
                 {!comparing ? (
-                    <div className="mb-4 mt-4 grid gap-3 sm:grid-cols-2">
+                    <div className="mb-4 mt-4 grid gap-3 sm:grid-cols-3">
                         <Field label="ภาคเรียน">
                             <Select value={selectedTerm} onChange={(_, option) => setTerm(option.value)} inputProps={{ 'aria-label': 'ภาคเรียน' }}>
                                 {!selectedTerm && <option value="">ภาคเรียนล่าสุด</option>}
                                 {terms.map((value) => <option key={value} value={value}>{value}</option>)}
                                 <option value="all">ทุกภาคเรียน</option>
+                            </Select>
+                        </Field>
+                        <Field label="ระดับชั้น">
+                            <Select value={selectedLevel} onChange={(_, option) => setSelectedLevel(option.value)} inputProps={{ 'aria-label': 'ระดับชั้น' }}>
+                                <option value="">ทุกระดับ</option>
+                                {educationLevels.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                             </Select>
                         </Field>
                         <Field label="ประเภทวิชา">
@@ -304,49 +312,73 @@ function FinalExamAveragesDialog({
                         </Field>
                     </div>
                 ) : (
-                    <div className="mb-4 mt-4 grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_minmax(0,1fr)]">
-                        <Field label="ภาคเรียนตั้งต้น">
-                            <Select
-                                value={effectiveBaseTerm}
-                                onChange={(_, option) => {
-                                    setBaseTerm(option.value);
-                                    setComparisonFilter('all');
-                                }}
-                                inputProps={{ 'aria-label': 'ภาคเรียนตั้งต้น' }}
-                            >
-                                {terms.map((value) => <option key={value} value={value}>{value}</option>)}
-                            </Select>
-                        </Field>
-                        <div className="flex justify-center md:pb-0.5">
-                            <Button
-                                type="button"
-                                size="small"
-                                appearance="outline"
-                                icon={<ArrowsLeftRight size={18} weight="bold" aria-hidden="true" />}
-                                aria-label="สลับภาคเรียน"
-                                title="สลับภาคเรียน"
-                                disabled={!effectiveBaseTerm || !effectiveCompareTerm || effectiveBaseTerm === effectiveCompareTerm}
-                                onClick={handleSwapTerms}
-                            />
+                    <div className="mb-4 mt-4 grid gap-3 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+                        <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+                            <Field label="ภาคเรียนตั้งต้น">
+                                <Select
+                                    value={effectiveBaseTerm}
+                                    onChange={(_, option) => {
+                                        setBaseTerm(option.value);
+                                        setComparisonFilter('all');
+                                    }}
+                                    inputProps={{ 'aria-label': 'ภาคเรียนตั้งต้น' }}
+                                >
+                                    {terms.map((value) => <option key={value} value={value}>{value}</option>)}
+                                </Select>
+                            </Field>
+                            <div className="flex justify-center sm:pb-0.5">
+                                <Button
+                                    type="button"
+                                    size="small"
+                                    appearance="outline"
+                                    icon={<ArrowsLeftRight size={18} weight="bold" aria-hidden="true" />}
+                                    aria-label="สลับภาคเรียน"
+                                    title="สลับภาคเรียน"
+                                    disabled={!effectiveBaseTerm || !effectiveCompareTerm || effectiveBaseTerm === effectiveCompareTerm}
+                                    onClick={handleSwapTerms}
+                                />
+                            </div>
+                            <Field label="เทียบกับภาคเรียน">
+                                <Select
+                                    value={effectiveCompareTerm}
+                                    onChange={(_, option) => {
+                                        setCompareTerm(option.value);
+                                        setComparisonFilter('all');
+                                    }}
+                                    inputProps={{ 'aria-label': 'เทียบกับภาคเรียน' }}
+                                >
+                                    {terms.map((value) => <option key={value} value={value}>{value}</option>)}
+                                </Select>
+                            </Field>
                         </div>
-                        <Field label="เทียบกับภาคเรียน">
-                            <Select
-                                value={effectiveCompareTerm}
-                                onChange={(_, option) => {
-                                    setCompareTerm(option.value);
-                                    setComparisonFilter('all');
-                                }}
-                                inputProps={{ 'aria-label': 'เทียบกับภาคเรียน' }}
-                            >
-                                {terms.map((value) => <option key={value} value={value}>{value}</option>)}
-                            </Select>
-                        </Field>
-                        <Field label="ประเภทวิชา">
-                            <Select value={subjectType} onChange={(_, option) => setSubjectType(option.value as SubjectType | '')} inputProps={{ 'aria-label': 'ประเภทวิชา' }}>
-                                <option value="">ทุกประเภท</option>
-                                {Object.entries(subjectTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                            </Select>
-                        </Field>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <Field label="ระดับชั้น">
+                                <Select
+                                    value={selectedLevel}
+                                    onChange={(_, option) => {
+                                        setSelectedLevel(option.value);
+                                        setComparisonFilter('all');
+                                    }}
+                                    inputProps={{ 'aria-label': 'ระดับชั้น' }}
+                                >
+                                    <option value="">ทุกระดับ</option>
+                                    {educationLevels.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                                </Select>
+                            </Field>
+                            <Field label="ประเภทวิชา">
+                                <Select
+                                    value={subjectType}
+                                    onChange={(_, option) => {
+                                        setSubjectType(option.value as SubjectType | '');
+                                        setComparisonFilter('all');
+                                    }}
+                                    inputProps={{ 'aria-label': 'ประเภทวิชา' }}
+                                >
+                                    <option value="">ทุกประเภท</option>
+                                    {Object.entries(subjectTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                                </Select>
+                            </Field>
+                        </div>
                     </div>
                 )}
 
@@ -683,18 +715,32 @@ function FinalExamComparisonTable({
                             label="ระดับ"
                             sort={sort}
                             onSort={onSort}
-                            className="hidden md:table-cell"
+                            className="hidden lg:table-cell"
                         />
                         <SortableHeader
                             columnKey="subject_type"
                             label="ประเภทวิชา"
                             sort={sort}
                             onSort={onSort}
-                            className="hidden md:table-cell"
+                            className="hidden lg:table-cell"
+                        />
+                        <SortableHeader
+                            columnKey="base_exam_count"
+                            label={`ผู้สอบ ${baseTerm}`}
+                            sort={sort}
+                            onSort={onSort}
+                            align="right"
                         />
                         <SortableHeader
                             columnKey="base_average"
                             label={`เฉลี่ย ${baseTerm}`}
+                            sort={sort}
+                            onSort={onSort}
+                            align="right"
+                        />
+                        <SortableHeader
+                            columnKey="compare_exam_count"
+                            label={`ผู้สอบ ${compareTerm}`}
                             sort={sort}
                             onSort={onSort}
                             align="right"
@@ -723,27 +769,31 @@ function FinalExamComparisonTable({
                                 <th scope="row" className="final-averages-subject-cell break-words px-3 py-2.5 text-left font-semibold">
                                     <span className="final-averages-muted block text-xs">{row.subject_code}</span>
                                     {row.subject_name !== row.subject_code && <span className="block">{row.subject_name}</span>}
-                                    <span className="final-averages-muted mt-1 block text-xs font-normal leading-relaxed md:hidden">
+                                    <span className="final-averages-muted mt-1 block text-xs font-normal leading-relaxed lg:hidden">
                                         {row.level_label} · {typeLabel}
                                     </span>
                                 </th>
-                                <td className="hidden whitespace-nowrap px-3 py-2.5 md:table-cell">{row.level_label}</td>
-                                <td className="hidden whitespace-nowrap px-3 py-2.5 md:table-cell">{typeLabel}</td>
+                                <td className="hidden whitespace-nowrap px-3 py-2.5 lg:table-cell">{row.level_label}</td>
+                                <td className="hidden whitespace-nowrap px-3 py-2.5 lg:table-cell">{typeLabel}</td>
                                 <td className="whitespace-nowrap px-2.5 py-2.5 text-right tabular-nums md:px-3">
-                                    {row.base_average !== null ? (
-                                        <div>
-                                            <span className="block font-semibold">{scoreFormatter.format(row.base_average)}</span>
-                                            <span className="final-averages-muted block text-xs">{countFormatter.format(row.base_exam_count ?? 0)} คน</span>
-                                        </div>
-                                    ) : <span className="final-averages-muted">—</span>}
+                                    {row.base_exam_count !== null
+                                        ? countFormatter.format(row.base_exam_count)
+                                        : <span className="final-averages-muted">—</span>}
                                 </td>
                                 <td className="whitespace-nowrap px-2.5 py-2.5 text-right tabular-nums md:px-3">
-                                    {row.compare_average !== null ? (
-                                        <div>
-                                            <span className="final-averages-score-cell block font-bold">{scoreFormatter.format(row.compare_average)}</span>
-                                            <span className="final-averages-muted block text-xs">{countFormatter.format(row.compare_exam_count ?? 0)} คน</span>
-                                        </div>
-                                    ) : <span className="final-averages-muted">—</span>}
+                                    {row.base_average !== null
+                                        ? <span className="font-semibold">{scoreFormatter.format(row.base_average)}</span>
+                                        : <span className="final-averages-muted">—</span>}
+                                </td>
+                                <td className="whitespace-nowrap px-2.5 py-2.5 text-right tabular-nums md:px-3">
+                                    {row.compare_exam_count !== null
+                                        ? countFormatter.format(row.compare_exam_count)
+                                        : <span className="final-averages-muted">—</span>}
+                                </td>
+                                <td className="whitespace-nowrap px-2.5 py-2.5 text-right tabular-nums md:px-3">
+                                    {row.compare_average !== null
+                                        ? <span className="final-averages-score-cell font-bold">{scoreFormatter.format(row.compare_average)}</span>
+                                        : <span className="final-averages-muted">—</span>}
                                 </td>
                                 <td className="whitespace-nowrap px-2.5 py-2.5 text-right md:px-3">
                                     <ComparisonDeltaCell row={row} baseTerm={baseTerm} compareTerm={compareTerm} />
