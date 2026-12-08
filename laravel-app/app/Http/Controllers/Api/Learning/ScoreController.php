@@ -140,6 +140,19 @@ final class ScoreController extends Controller
         }
     }
 
+    public function finalExamAverages(Request $request, StudentAcademicService $academics): JsonResponse
+    {
+        $filters = $request->validate([
+            'term' => ['nullable', 'string', 'regex:/^(?:all|[1-4]\/2[5-9]\d{2})$/D'],
+            'subject_type' => ['nullable', Rule::in(['compulsory', 'elective'])],
+            'level' => ['nullable', 'integer', Rule::in([1, 2, 3])],
+            'group' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        return response()->json(['data' => $academics->finalExamAverages($request->user(), $filters)])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
     public function completeImported(Request $request, ImportedScoreEditService $scores): JsonResponse
     {
         $input = $request->validate([

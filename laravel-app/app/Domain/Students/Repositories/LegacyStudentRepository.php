@@ -26,8 +26,9 @@ use InvalidArgumentException;
  * physical table identifier. The configured `legacy` database user must also have
  * SELECT-only grants as defence in depth.
  */
-final class LegacyStudentRepository implements PaginatedStudentRepository, StudentAuthenticationRepository, StudentProfileRepository, StudentRepository, TermStudentRepository
+final class LegacyStudentRepository implements FinalExamScoreRepository, PaginatedStudentRepository, StudentAuthenticationRepository, StudentProfileRepository, StudentRepository, TermStudentRepository
 {
+    use QueriesFinalExamScores;
     use QueriesStudentDirectory;
 
     /** @var array<int, list<LegacyTableSet>> */

@@ -185,6 +185,7 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/learning/scores/workspace', [ScoreController::class, 'workspace'])->middleware(['learning.schema', 'role:teacher,admin,super_admin']);
         Route::get('/learning/scores/templates', [ScoreController::class, 'templates'])->middleware(['learning.schema', 'role:teacher,admin,super_admin']);
         Route::get('/learning/scores/imported', [ScoreController::class, 'imported'])->middleware(['learning.schema', 'role:teacher,admin,super_admin']);
+        Route::get('/learning/scores/imported/final-averages', [ScoreController::class, 'finalExamAverages'])->middleware('role:teacher,admin,super_admin');
         Route::get('/learning/exam-attendance/workspace', [ExamAttendanceController::class, 'workspace'])->middleware(['learning.schema', 'role:student,teacher,admin,super_admin']);
         Route::put('/learning/exam-attendance', [ExamAttendanceController::class, 'save'])->middleware(['learning.schema', 'role:teacher,admin,super_admin']);
         Route::get('/learning/exam-schedule/signed-url', [ExamScheduleDocumentController::class, 'signedUrl']);

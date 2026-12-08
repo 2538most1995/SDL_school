@@ -88,16 +88,26 @@ trait QueriesStudentDirectory
 
     private function directoryContext(User $viewer): array
     {
-        $districtId = $viewer->relationLoaded('selectedDistrictContext') ? (int) $viewer->getRelation('selectedDistrictContext') : (int) $viewer->district_id;
-        $district = $districtId > 0 ? ($this->activeDistricts([$districtId])[0] ?? null) : null;
-        if ($district === null) {
-            return [$districtId, '', [], []];
+        [$districtId, $districtName, $sets] = $this->directoryTables($viewer);
+        if ($sets === []) {
+            return [$districtId, $districtName, [], []];
         }
-        $sets = $this->tableSetsForDistrict($districtId, (string) $district['name']);
         $key = 'directory-terms:v1:'.hash('sha256', implode('|', array_map(static fn ($s) => $s->grade, $sets)));
         $terms = $this->directoryRemember($key, fn () => $this->availableTerms([$districtId]));
 
-        return [$districtId, (string) $district['name'], $sets, $terms];
+        return [$districtId, $districtName, $sets, $terms];
+    }
+
+    private function directoryTables(User $viewer): array
+    {
+        $districtId = $viewer->relationLoaded('selectedDistrictContext') ? (int) $viewer->getRelation('selectedDistrictContext') : (int) $viewer->district_id;
+        $district = $districtId > 0 ? ($this->activeDistricts([$districtId])[0] ?? null) : null;
+        if ($district === null) {
+            return [$districtId, '', []];
+        }
+        $districtName = (string) $district['name'];
+
+        return [$districtId, $districtName, $this->tableSetsForDistrict($districtId, $districtName)];
     }
 
     private function directoryRemember(string $key, callable $resolver): mixed
@@ -119,7 +129,7 @@ trait QueriesStudentDirectory
     }
 
     /** Minimal authorized identities; no memo/profile columns or student hydration. */
-    private function directoryCohorts(array $sets, User $viewer, string $term, ?string $current, array $filters, bool $allTerms = false): array
+    private function directoryCohorts(array $sets, User $viewer, ?string $term, ?string $current, array $filters, bool $identitiesOnly = false): array
     {
         $cohorts = [];
         foreach ($sets as $set) {
@@ -135,18 +145,9 @@ trait QueriesStudentDirectory
                 $join = "LEFT JOIN (SELECT _perf_grp, MAX(grp_name) AS grp_name FROM {$group} GROUP BY _perf_grp HAVING COUNT(DISTINCT TRIM(grp_name)) = 1) grp ON grp._perf_grp = s._perf_grp";
                 $groupName = "COALESCE(NULLIF(TRIM(grp.grp_name), ''), s.grp_code)";
             }
-            $col = function (array $aliases) use ($set): string {
-                $c = $this->firstExistingColumn($set->student, $aliases);
-
-                return $c === null ? "''" : 's.'.$this->identifier($c);
-            };
-            $gender = $col(['gender', 'sex']);
-            $birth = $col(['birday', 'birthday', 'birth_date']);
-            $citizen = $this->citizenIdSql($set);
-            $fullName = $this->directoryConcat(['s.prename', 's.name', "' '", 's.surname']);
             $conditions = ["TRIM(COALESCE(s._perf_id10,'')) <> ''", "(SELECT COUNT(*) FROM {$table} identity_row WHERE identity_row._perf_id10 = s._perf_id10) = 1"];
             $bindings = [];
-            if (! $allTerms) {
+            if ($term !== null) {
                 $variants = AcademicTerm::variants($term);
                 $slots = implode(',', array_fill(0, count($variants), '?'));
                 $recent = $term === $current ? " OR s._perf_id10 IN (SELECT code FROM (SELECT _perf_id10 AS code FROM {$table} WHERE _perf_id10 IS NOT NULL ORDER BY _perf_id10 DESC LIMIT 2) recent_students)" : '';
@@ -181,12 +182,28 @@ trait QueriesStudentDirectory
                 $conditions[] = '('.$this->directoryExact('s.grp_code').' = ? OR '.$this->directoryExact($groupName).' = ?)';
                 array_push($bindings, $filters['group'], $filters['group']);
             }
-            if (trim((string) ($filters['search'] ?? '')) !== '') {
+            $from = "FROM {$table} s {$join}";
+            $search = trim((string) ($filters['search'] ?? ''));
+            if ($identitiesOnly && $search === '') {
+                $cohorts[$set->level] = ['sql' => "SELECT s._perf_id10 AS code {$from} WHERE ".implode(' AND ', $conditions), 'bindings' => $bindings];
+
+                continue;
+            }
+            $citizen = $this->citizenIdSql($set);
+            $fullName = $this->directoryConcat(['s.prename', 's.name', "' '", 's.surname']);
+            if ($search !== '') {
                 $haystack = $this->directoryConcat(['s._perf_id10', "' '", $fullName, "' '", 's.grp_code', "' '", $groupName, "' '", $citizen]);
                 $conditions[] = "LOWER({$haystack}) LIKE ? ESCAPE '!'";
-                $bindings[] = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower(trim($filters['search']))).'%';
+                $bindings[] = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
             }
-            $cohorts[$set->level] = ['sql' => "SELECT s._perf_id10 AS code, {$set->level} AS level_id, s.prename, s.name AS first_name, s.surname AS last_name, {$fullName} AS full_name, s.grp_code AS group_code, {$groupName} AS group_name, {$gender} AS gender, {$birth} AS birth_date, {$citizen} AS citizen_id, ".$col(['dep_sem', 'depsem']).' AS enrollment_term, '.$col(['fin_cause', 'fincause']).' AS fin_cause, '.$col(['trn_date2', 'trndate2', 'trn_date'])." AS transfer_date FROM {$table} s {$join} WHERE ".implode(' AND ', $conditions), 'bindings' => $bindings];
+            $col = function (array $aliases) use ($set): string {
+                $c = $this->firstExistingColumn($set->student, $aliases);
+
+                return $c === null ? "''" : 's.'.$this->identifier($c);
+            };
+            $gender = $col(['gender', 'sex']);
+            $birth = $col(['birday', 'birthday', 'birth_date']);
+            $cohorts[$set->level] = ['sql' => "SELECT s._perf_id10 AS code, {$set->level} AS level_id, s.prename, s.name AS first_name, s.surname AS last_name, {$fullName} AS full_name, s.grp_code AS group_code, {$groupName} AS group_name, {$gender} AS gender, {$birth} AS birth_date, {$citizen} AS citizen_id, ".$col(['dep_sem', 'depsem']).' AS enrollment_term, '.$col(['fin_cause', 'fincause']).' AS fin_cause, '.$col(['trn_date2', 'trndate2', 'trn_date'])." AS transfer_date {$from} WHERE ".implode(' AND ', $conditions), 'bindings' => $bindings];
         }
 
         return $cohorts;
@@ -348,7 +365,7 @@ trait QueriesStudentDirectory
             return null;
         }
         $selected = $term ?? $terms[0];
-        $cohorts = $this->directoryCohorts($sets, $viewer, $selected, $terms[0], array_filter(['_code' => trim($code), 'level' => $level]), $term === null);
+        $cohorts = $this->directoryCohorts($sets, $viewer, $term, $terms[0], array_filter(['_code' => trim($code), 'level' => $level]));
         [$sql, $bindings] = $this->directoryUnion($cohorts, $sets, [], $selected, false, []);
         if ($sql === '') {
             return null;

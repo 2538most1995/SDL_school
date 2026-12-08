@@ -28,6 +28,7 @@ import { showSuccessAlert } from '../../lib/feedback';
 import { downloadExcel } from '../../lib/excel';
 import { retainSelectedFilterOption } from '../../lib/filterOptions';
 import { getFeatureDataWithDemo, sendFeatureData } from '../api';
+import { FinalExamAverages } from './FinalExamAverages';
 import { ImportedScoreAutosave, scoreFields, scoreValues, type ScoreSaveResult, type ScoreSaveState } from './importedScoreAutosave';
 import { auditIssueColorClass, buildImportedScoresPath, formatAuditIssueText, formatAuditStatusText, importedAssessmentLabels, isLowImportedMidtermScore, normalizeAssessmentScores } from './importedScores';
 
@@ -513,6 +514,14 @@ function ImportedScoresPage() {
                     {data && entryUnavailableReason && <span className="score-entry-unavailable">{data.can_bulk_edit ? 'เสร็จแล้ว / แก้ไขทีละคน' : 'ยังไม่เปิดให้กรอก'}</span>}
                 </div>}
                 {!entryActive && <>
+                <FinalExamAverages
+                    initialTerm={term === 'all' ? '' : term || data?.selected_term || ''}
+                    initialTerms={data?.terms ?? []}
+                    level={level}
+                    group={group}
+                    levelName={level ? retainedLevelOptions.find((option) => option.value === level)?.label ?? levelLabel(level) : ''}
+                    groupName={group ? retainedGroupOptions.find((option) => option.value === group)?.label ?? group : ''}
+                />
                 <Button
                     type="button"
                     size="small"

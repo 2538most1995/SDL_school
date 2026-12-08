@@ -7,8 +7,10 @@ use App\Domain\Students\Models\KpchActivity;
 use App\Domain\Students\Models\MoralAssessment;
 use App\Domain\Students\Models\RegisteredSubject;
 use App\Domain\Students\Models\Student;
+use App\Domain\Students\Repositories\FinalExamScoreRepository;
 use App\Domain\Students\Repositories\StudentRepository;
 use App\Domain\Students\Support\AcademicTerm;
+use App\Domain\Students\Support\ImportedFinalExam;
 use App\Domain\Students\Support\ImportedScoreCalculationAudit;
 use App\Domain\Students\Support\RegistrationType;
 use App\Domain\Students\Support\StudentGroupOptions;
@@ -131,6 +133,80 @@ final readonly class StudentAcademicService
             'registered_subjects' => count($items),
             'passed_subjects' => $passedSubjects,
         ];
+    }
+
+    /** @param array<string, mixed> $filters */
+    public function finalExamAverages(User $viewer, array $filters): array
+    {
+        abort_unless(in_array($viewer->role, ['teacher', 'admin', 'super_admin'], true), 403);
+        $data = $this->repository instanceof FinalExamScoreRepository
+            ? $this->repository->finalExamScores($viewer, $filters)
+            : $this->finalExamScoresFromGrades($viewer, $filters);
+        $subjects = [];
+        foreach ($data['scores'] as $exam) {
+            $key = $exam['term'].'|'.$exam['level'].'|'.$exam['subject_code'];
+            $score = $exam['score'];
+            unset($exam['score']);
+            $subjects[$key] ??= [...$exam, 'exam_count' => 0, 'score_total' => 0.0];
+            $subjects[$key]['exam_count']++;
+            $subjects[$key]['score_total'] += $score;
+        }
+
+        $rows = [];
+        foreach ($subjects as $subject) {
+            $subject['average_final_score'] = round($subject['score_total'] / $subject['exam_count'], 2);
+            unset($subject['score_total']);
+            $rows[] = $subject;
+        }
+        usort($rows, static fn (array $a, array $b): int => AcademicTerm::compare($b['term'], $a['term'])
+            ?: ([$a['level'], $a['subject_code']] <=> [$b['level'], $b['subject_code']]));
+
+        return ['terms' => $data['terms'], 'selected_term' => $data['selected_term'], 'rows' => $rows];
+    }
+
+    private function finalExamScoresFromGrades(User $viewer, array $filters): array
+    {
+        $students = array_values(array_filter(
+            $this->directory->accessibleStudents($viewer),
+            static fn (Student $student): bool => (! isset($filters['level']) || (int) $filters['level'] === $student->level)
+                && StudentGroupOptions::matches($student, (string) ($filters['group'] ?? '')),
+        ));
+        $grades = $this->repository->gradesForMany($students);
+        $scores = [];
+        $terms = [];
+        $type = $filters['subject_type'] ?? '';
+        foreach ($students as $student) {
+            $key = "{$student->districtId}|{$student->level}|{$student->code}";
+            foreach ($grades[$key] ?? [] as $grade) {
+                $term = AcademicTerm::normalize($grade->term);
+                if ($term === null || $grade->transferred || $grade->remedial) {
+                    continue;
+                }
+                $terms[$term] = true;
+                $score = ImportedFinalExam::score($grade->finalExamScore, $grade->grade);
+                if ($score === null || ($type !== '' && $type !== $grade->subjectType)) {
+                    continue;
+                }
+                $scores[] = [
+                    'term' => $term,
+                    'level' => $student->level,
+                    'level_label' => $student->levelLabel,
+                    'subject_code' => $grade->subjectCode,
+                    'subject_name' => $grade->subjectName,
+                    'subject_type' => $grade->subjectType,
+                    'score' => $score,
+                ];
+            }
+        }
+        $terms = array_keys($terms);
+        usort($terms, static fn (string $a, string $b): int => AcademicTerm::compare($b, $a));
+        $requested = $filters['term'] ?? null;
+        $selectedTerm = $requested === 'all' ? null : (AcademicTerm::normalize($requested) ?? $terms[0] ?? null);
+        if ($selectedTerm !== null) {
+            $scores = array_filter($scores, static fn (array $score): bool => $score['term'] === $selectedTerm);
+        }
+
+        return ['terms' => $terms, 'selected_term' => $selectedTerm, 'scores' => $scores];
     }
 
     /**

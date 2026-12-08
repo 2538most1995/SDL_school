@@ -1,5 +1,11 @@
 # Performance Audit
 
+## Imported final-exam averages (2026-12-08)
+
+The scorebook requests this report when its dialog opens. SQL selects the authorized identities and the registered term aliases in the district's latest successful batch. It narrows score reads by the selected raw term values and streams only the columns required for duplicate selection and average calculation. The service keeps the candidates for one learner and one set of totals per term, level and subject. It sends aggregate rows without individual student fields and reads neither full scorebook pages nor student profiles. The report uses the existing import schema and indexes.
+
+On isolated MySQL 8.0.40 with 1,500 synthetic students, 120,000 grade rows, three levels and four terms, five measured runs had median service times of 229 ms for the latest term, 220 ms for historical elective courses and 595 ms for all four terms. A teacher's single-group, single-level term took 41 ms. Production timing is unverified.
+
 ## Student directory search and summary (2026-12-08)
 
 The ordinary directory summary joins the authorized roster to passing numeric grades through the selected term and groups once per student. This retains repeat-attempt weighting and includes students without a qualifying grade in the roster counts. The summary skips earned-credit and activity calculations unless the request filters by KPCH status. Detail rows keep the existing metric calculation. The new query uses the imported grade student/term index and requires no schema or import changes.
