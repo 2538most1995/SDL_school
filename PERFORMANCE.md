@@ -1,5 +1,13 @@
 # Performance Audit
 
+## Student directory search and summary (2026-12-08)
+
+The ordinary directory summary joins the authorized roster to passing numeric grades through the selected term and groups once per student. This retains repeat-attempt weighting and includes students without a qualifying grade in the roster counts. The summary skips earned-credit and activity calculations unless the request filters by KPCH status. Detail rows keep the existing metric calculation. The new query uses the imported grade student/term index and requires no schema or import changes.
+
+On isolated MySQL 8.0.40 with 1,500 synthetic students, 120,000 grade rows and 30,000 activity rows, median directory repository times on summary cache misses were 598 → 295 ms for the current roster, 592 → 296 ms for a broad Thai name search, 119 → 75 ms for a three-match name search and 126 → 91 ms for a teacher's historical roster. Each case used seven measured requests. Results matched the previous query in all four cases. Warm requests were in the same range. `EXPLAIN ANALYZE` confirmed indexed grade lookups. Production latency is unverified.
+
+The search waits 450 ms after typing or text composition ends, resets pagination with the committed search and cancels superseded requests. Existing rows remain visible. Other directory loads use a small inline indicator. The production bundle ships with the source.
+
 ## Selected-term GPA and registration modes (2026-11-25)
 
 The staff semester GPA page at `/semester-gpa` requests the optional directory GPA. Grade history is read only for authorized rows on the current page, batched by imported grade table in chunks of at most 500 students. It reuses detail-grade normalization, duplicate selection and credit weighting. The SQLite regression checks that a single-level page reads grades in one batched query and passes only the visible code. The original `/grades` staff list uses the standard directory query. Registration types filter the existing historical report rows after duplicate selection and before row, summary and group totals are built. The report uses the existing imports and indexes. Live MySQL query plans and production latency remain unverified.

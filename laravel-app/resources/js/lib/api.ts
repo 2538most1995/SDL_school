@@ -38,8 +38,8 @@ async function apiRequest<T>(path: string, init: RequestInit): Promise<ApiRespon
     return response.json() as Promise<ApiResponse<T>>;
 }
 
-export function apiGet<T>(path: string, signal?: AbortSignal): Promise<ApiResponse<T>> {
-    return apiRequest<T>(path, { method: 'GET', signal });
+export function apiGet<T>(path: string, signal?: AbortSignal, headers?: Record<string, string>): Promise<ApiResponse<T>> {
+    return apiRequest<T>(path, { method: 'GET', signal, headers });
 }
 
 export function apiPost<T>(path: string, body?: unknown): Promise<ApiResponse<T>> {

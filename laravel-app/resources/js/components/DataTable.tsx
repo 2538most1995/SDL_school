@@ -53,6 +53,7 @@ type DataTableProps<T> = {
     exportFileName?: string;
     exportSheetName?: string;
     disableExport?: boolean;
+    exportDisabled?: boolean;
     onExport?: () => void;
     exportTitle?: string;
 };
@@ -190,6 +191,7 @@ export function DataTable<T>({
     exportFileName,
     exportSheetName,
     disableExport = false,
+    exportDisabled = false,
     onExport,
     exportTitle = 'ส่งออกเฉพาะข้อมูลที่แสดงตามตัวกรอง',
 }: DataTableProps<T>) {
@@ -272,7 +274,7 @@ export function DataTable<T>({
                         เลือกชื่อคอลัมน์เพื่อเรียงข้อมูล
                     </Typography>
                     {!disableExport && exportColumns.length > 0 && (
-                        <Button variant="outlined" size="small" startIcon={<ExcelFileIcon size={18} />} aria-label={onExport ? 'ส่งออก Excel (ครบตามตัวกรอง แยกกลุ่มเรียน)' : 'ส่งออก Excel (ข้อมูลที่แสดง)'} title={exportTitle} onClick={onExport ?? exportToExcel}>
+                        <Button variant="outlined" size="small" startIcon={<ExcelFileIcon size={18} />} aria-label={onExport ? 'ส่งออก Excel (ครบตามตัวกรอง แยกกลุ่มเรียน)' : 'ส่งออก Excel (ข้อมูลที่แสดง)'} title={exportTitle} onClick={onExport ?? exportToExcel} disabled={exportDisabled}>
                             ส่งออก Excel
                         </Button>
                     )}

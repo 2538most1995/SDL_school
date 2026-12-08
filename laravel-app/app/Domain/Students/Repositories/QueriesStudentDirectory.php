@@ -32,7 +32,9 @@ trait QueriesStudentDirectory
             $summaryFilters = array_intersect_key($filters, array_flip(['search', 'level', 'group', 'district_id', 'kpch_status']));
             $key = 'student-directory:v1:'.hash('sha256', json_encode([$scope, $term, $summaryFilters], JSON_THROW_ON_ERROR));
             $summary = $this->directoryRemember($key, function () use ($cohorts, $sets, $terms, $term, $filters, $empty) {
-                [$sql, $bindings] = $this->directoryUnion($cohorts, $sets, $terms, $term, true, $filters);
+                [$sql, $bindings] = empty($filters['kpch_status'])
+                    ? $this->directorySummaryUnion($cohorts, $sets, $terms, $term)
+                    : $this->directoryUnion($cohorts, $sets, $terms, $term, true, $filters);
                 if ($sql === '') {
                     return $empty;
                 }
@@ -210,11 +212,48 @@ trait QueriesStudentDirectory
         return $this->connection->getDriverName() === 'sqlite' ? '('.implode(' || ', $parts).')' : 'CONCAT('.implode(', ', $parts).')';
     }
 
+    private function directoryTermVariantsThrough(array $terms, string $term): array
+    {
+        $asOf = array_filter($terms, static fn ($candidate) => AcademicTerm::compare($candidate, $term) <= 0);
+
+        return array_values(array_unique(array_merge(...array_map(AcademicTerm::variants(...), [...$asOf, $term]))));
+    }
+
+    /** Only GPAX needs grade rows for a roster summary without a KPCH filter. */
+    private function directorySummaryUnion(array $cohorts, array $sets, array $terms, string $term): array
+    {
+        $queries = [];
+        $bindings = [];
+        $asOf = $this->directoryTermVariantsThrough($terms, $term);
+        $slots = implode(',', array_fill(0, count($asOf), '?'));
+        $gradeValue = 'CAST(g.grade AS DECIMAL(10,2))';
+        $credit = 'CAST(sub.sub_credit AS DECIMAL(10,2))';
+        foreach ($sets as $set) {
+            $cohort = $cohorts[$set->level] ?? null;
+            if ($cohort === null) {
+                continue;
+            }
+            $grade = $this->identifier($set->grade);
+            $subject = $this->identifier($set->subject);
+            // GPAX weights passing grade rows, including repeat attempts. The
+            // per-subject grouping is only needed to deduplicate earned credits.
+            $queries[] = "SELECT c.level_id, c.group_name, c.gender,
+                ROUND(1.0 * SUM({$gradeValue} * {$credit}) / NULLIF(SUM({$credit}), 0), 2) AS gpax
+                FROM ({$cohort['sql']}) c
+                LEFT JOIN {$grade} g ON g._perf_std10 = c.code AND g._perf_semestry IN ({$slots})
+                    AND TRIM(COALESCE(g.grade,'')) REGEXP '^[0-9]+([.][0-9]+)?$' AND {$gradeValue} >= 1
+                LEFT JOIN {$subject} sub ON sub._perf_sub = g._perf_sub
+                GROUP BY c.code, c.level_id, c.group_name, c.gender";
+            array_push($bindings, ...$cohort['bindings'], ...$asOf);
+        }
+
+        return [implode(' UNION ALL ', $queries), $bindings];
+    }
+
     /** Aggregate each passed subject once through the selected term. */
     private function directoryMetricQueries(LegacyTableSet $set, array $terms, string $term, ?array $codes = null, ?array $population = null): array
     {
-        $asOf = array_values(array_unique(array_merge(...array_map(AcademicTerm::variants(...), array_values(array_filter($terms, static fn ($t) => AcademicTerm::compare($t, $term) <= 0))))));
-        $asOf = array_values(array_unique([...$asOf, ...AcademicTerm::variants($term)]));
+        $asOf = $this->directoryTermVariantsThrough($terms, $term);
         $slots = implode(',', array_fill(0, count($asOf), '?'));
         $grade = $this->identifier($set->grade);
         $subject = $this->identifier($set->subject);

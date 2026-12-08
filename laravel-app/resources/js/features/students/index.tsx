@@ -24,8 +24,8 @@ import {
 } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Button, Field, Input, Select } from '../../components/MaterialUI';
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Button, Field, Input, Select, Spinner } from '../../components/MaterialUI';
+import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { DataTable } from '../../components/DataTable';
 import { EllipsisText } from '../../components/EllipsisText';
@@ -47,6 +47,7 @@ import { summarizeGradeRows, summarizeGradesByTerm } from './gradeSummary';
 import { StudentProfileTabs, type StudentProfileDetails } from './StudentProfileTabs';
 import { formatThaiDisplayDate } from '../../lib/thaiDate';
 import { useSelectedDistrictId } from '../../lib/districtSelection';
+import { apiGet } from '../../lib/api';
 
 export function EyeViewIcon({ size = 18, className = '' }: { size?: number; className?: string }) {
     return <Eye size={size} weight="bold" className={className} aria-hidden="true" />;
@@ -304,46 +305,77 @@ type StudentDirectoryMeta = {
     summary: { total: number; male: number; female: number; groups: number; levels: number; average_gpax: number | null };
 };
 
+const studentSearchDelay = 450;
+
 export function StudentsPage() {
     const { role } = useDemoRole();
     const [urlFilters, setUrlFilters] = useSearchParams();
-    const districtId = window.localStorage.getItem('sena-district-id');
+    const districtId = useSelectedDistrictId();
+    const scope = `${role}|${districtId}`;
     const [search, setSearch] = useState(() => urlFilters.get('search') ?? '');
-    const [level, setLevel] = useState(() => urlFilters.get('level') ?? '');
-    const [group, setGroup] = useState(() => urlFilters.get('group') ?? '');
-    const [term, setTerm] = useState(() => urlFilters.get('term') ?? '');
-    const [page, setPage] = useState(() => Math.max(1, Number(urlFilters.get('page')) || 1));
-    const [perPage, setPerPage] = useState(() => Math.min(1000, Math.max(1, Number(urlFilters.get('per_page')) || 25)));
+    const [isComposing, setIsComposing] = useState(false);
+    const [filters, setFilters] = useState(() => ({
+        scope,
+        search: search.trim(),
+        level: urlFilters.get('level') ?? '',
+        group: urlFilters.get('group') ?? '',
+        term: urlFilters.get('term') ?? '',
+        page: Math.max(1, Number(urlFilters.get('page')) || 1),
+        perPage: Math.min(1000, Math.max(1, Number(urlFilters.get('per_page')) || 25)),
+        showLoading: true,
+    }));
     const [filtersOpen, setFiltersOpen] = useState(true);
     const [editingSocialStudent, setEditingSocialStudent] = useState<{ code: string; name: string; social?: StudentSocial } | null>(null);
-    const [deferredSearch, setDeferredSearch] = useState(search);
-    useEffect(() => { const timer = window.setTimeout(() => setDeferredSearch(search), 250); return () => window.clearTimeout(timer); }, [search]);
     const canFilterGroups = role === 'teacher' || role === 'admin' || role === 'super_admin';
-    const canEditSocial = role === 'teacher' || role === 'admin' || role === 'super_admin';
-    const scope = `${role}|${districtId}`;
-    const previousScope = useRef(scope);
+    const canEditSocial = canFilterGroups;
+    const { level, term, page, perPage, search: appliedSearch } = filters;
+    const group = canFilterGroups ? filters.group : '';
+    const normalizedSearch = search.trim();
+    const searchPending = isComposing || normalizedSearch !== appliedSearch;
+    const scopeReady = scope === filters.scope;
+    const queryClient = useQueryClient();
+
     useEffect(() => {
-        if (previousScope.current !== scope) { previousScope.current = scope; setTerm(''); setGroup(''); setLevel(''); setSearch(''); setPage(1); }
-    }, [scope]);
+        if (scopeReady) return;
+        setSearch('');
+        setIsComposing(false);
+        setEditingSocialStudent(null);
+        setFilters((current) => ({ ...current, scope, search: '', term: '', group: '', level: '', page: 1, showLoading: true }));
+    }, [scope, scopeReady]);
 
+    useEffect(() => {
+        if (!scopeReady || isComposing || normalizedSearch === appliedSearch) return;
 
-    useEffect(() => { if (!canFilterGroups && group !== '') setGroup(''); }, [canFilterGroups, group]);
+        const timer = window.setTimeout(() => {
+            setFilters((current) => ({ ...current, search: normalizedSearch, page: 1, showLoading: false }));
+        }, studentSearchDelay);
+        return () => window.clearTimeout(timer);
+    }, [appliedSearch, isComposing, normalizedSearch, scopeReady]);
 
     const queryString = useMemo(() => {
         const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });
-        if (deferredSearch) params.set('search', deferredSearch);
+        if (appliedSearch) params.set('search', appliedSearch);
         if (level) params.set('level', level);
         if (term) params.set('term', term);
-        if (canFilterGroups && group) params.set('group', group);
+        if (group) params.set('group', group);
 
         return params.toString();
-    }, [canFilterGroups, deferredSearch, group, level, term, page, perPage]);
+    }, [appliedSearch, group, level, term, page, perPage]);
+    const queryKey = useMemo(() => ['students', role, districtId, queryString] as const, [role, districtId, queryString]);
 
-    useEffect(() => { setUrlFilters(new URLSearchParams(queryString), { replace: true }); }, [queryString, setUrlFilters]);
+    useEffect(() => {
+        if (scopeReady) setUrlFilters(new URLSearchParams(queryString), { replace: true });
+    }, [queryString, scopeReady, setUrlFilters]);
 
+    useEffect(() => {
+        // A pending edit should not let the previous term or search replace the visible rows.
+        if (searchPending) void queryClient.cancelQueries({ queryKey, exact: true });
+    }, [queryClient, queryKey, searchPending]);
 
     const students = useQuery({
-        queryKey: ['students', role, districtId, { search: deferredSearch, level, group, term, page, perPage }],
+        queryKey,
+        enabled: scopeReady && !searchPending,
+        meta: { loadingIndicator: 'silent' },
         queryFn: async ({ signal }) => {
             type StudentApi = {
                 code: string;
@@ -356,7 +388,11 @@ export function StudentsPage() {
                 academic: { gpax: number; credits_earned: number; credits_current: number; credits_required: number };
                 social?: StudentSocial;
             };
-            const response = await getFeatureData<StudentRow[] | StudentApi[]>(`/api/v1/students?${queryString}`, signal);
+            const response = await apiGet<StudentRow[] | StudentApi[]>(
+                `/api/v1/students?${queryString}`,
+                signal,
+                { 'X-District-Id': districtId ?? '' },
+            );
             const data = response.data.map((student): StudentRow => 'full_name' in student ? {
                 id: `${student.level.id}|${student.code}`,
                 levelId: student.level.id,
@@ -376,18 +412,23 @@ export function StudentsPage() {
                 creditsRequired: student.academic.credits_required,
                 social: student.social,
             } : student);
-            return { ...response, data, meta: response.meta as unknown as StudentDirectoryMeta };
+            return { data, meta: response.meta as unknown as StudentDirectoryMeta, queryString };
         },
         placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === role && previousQuery?.queryKey[2] === districtId ? previous : undefined,
     });
 
-    const rows = students.data?.data ?? [];
-    const meta = students.data?.meta;
+    const directory = scopeReady ? students.data : undefined;
+    const rows = directory?.data ?? [];
+    const meta = directory?.meta;
     const pagination = meta?.pagination;
     const summary = meta?.summary;
     const selectedTerm = term || meta?.selected_term || '';
-    const isHistoricalTerm = Boolean(selectedTerm && meta?.current_term && selectedTerm !== meta.current_term);
-    const profileUrl = (row: StudentRow) => `/students/${encodeURIComponent(row.code)}?${new URLSearchParams({ term: selectedTerm, ...(row.levelId ? { level: String(row.levelId) } : {}), return: `/students?${queryString}` })}`;
+    const displayedTerm = meta?.selected_term ?? selectedTerm;
+    const hasHistoricalFilter = Boolean(term && term !== meta?.current_term);
+    const isHistoricalTerm = Boolean(displayedTerm && meta?.current_term && displayedTerm !== meta.current_term);
+    const displayedQuery = directory?.queryString ?? queryString;
+    const profileUrl = (row: StudentRow) => `/students/${encodeURIComponent(row.code)}?${new URLSearchParams({ term: displayedTerm, ...(row.levelId ? { level: String(row.levelId) } : {}), return: `/students?${displayedQuery}` })}`;
+    const updating = searchPending || students.isFetching || students.isPlaceholderData;
     const retainedGroupOptions = useRetainedFilterOptions(
         (meta?.filter_options.groups ?? []).map((option) => ({ value: String(option.value), label: option.label })),
         group,
@@ -499,14 +540,15 @@ export function StudentsPage() {
                 </div>
             ),
         },
-    ], [canEditSocial, selectedTerm, queryString]);
+    ], [canEditSocial, displayedTerm, displayedQuery]);
+
+    const updateFilters = (changes: Partial<Pick<typeof filters, 'term' | 'level' | 'group' | 'page' | 'perPage'>>) => {
+        setFilters((current) => ({ ...current, ...changes, showLoading: true }));
+    };
 
     const resetFilters = () => {
         setSearch('');
-        setLevel('');
-        setGroup('');
-        setTerm('');
-        setPage(1);
+        setFilters((current) => ({ ...current, search: '', level: '', group: '', term: '', page: 1, showLoading: true }));
     };
 
     return (
@@ -520,27 +562,35 @@ export function StudentsPage() {
                 actions={<StatusBadge tone={isHistoricalTerm ? "warning" : "success"}>{meta?.selected_term ? `ภาคเรียน ${meta.selected_term}${meta.selected_term === meta.current_term ? ' (ปัจจุบัน)' : ' (ย้อนหลัง)'}` : 'ข้อมูลภาคเรียนปัจจุบัน'}</StatusBadge>}
             />
 
-            {isHistoricalTerm && <p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">กำลังดูภาคเรียน {selectedTerm} · {meta?.snapshot_note ?? 'ชื่อและข้อมูลส่วนตัวเป็นข้อมูลจากชุด ITW ล่าสุด'}</p>}
+            {isHistoricalTerm && <p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">กำลังดูภาคเรียน {displayedTerm} · {meta?.snapshot_note ?? 'ชื่อและข้อมูลส่วนตัวเป็นข้อมูลจากชุด ITW ล่าสุด'}</p>}
             <StatGrid>
                 <StatTile label="นักศึกษาที่พบ" value={pagination?.total ?? 0} unit="คน" detail="ครบทุกหน้าตามตัวกรอง" icon={Student} tone="sky" />
                 <StatTile label="กลุ่มเรียน" value={summary?.groups ?? 0} unit="กลุ่ม" detail="กลุ่มในผลลัพธ์ปัจจุบัน" icon={GraduationCap} tone="emerald" />
                 <StatTile label="ชาย / หญิง" value={`${summary?.male ?? 0} / ${summary?.female ?? 0}`} unit="คน" detail="ตามข้อมูลที่มีในระบบ" icon={UsersThree} tone="amber" />
-                <StatTile label="GPAX เฉลี่ย" value={summary?.average_gpax ?? '-'} detail={isHistoricalTerm ? `สะสมถึงภาคเรียน ${selectedTerm}` : "จากคะแนนเต็ม 4.00"} icon={ChartLineUp} tone="violet" />
+                <StatTile label="GPAX เฉลี่ย" value={summary?.average_gpax ?? '-'} detail={isHistoricalTerm ? `สะสมถึงภาคเรียน ${displayedTerm}` : "จากคะแนนเต็ม 4.00"} icon={ChartLineUp} tone="violet" />
             </StatGrid>
 
-            <Panel title="รายชื่อนักศึกษา" icon={UsersThree} description={pagination ? `แสดง ${pagination.from ?? 0}-${pagination.to ?? 0} จากทั้งหมด ${pagination.total} คน` : 'ข้อมูลส่วนบุคคลละเอียดจะแสดงตามสิทธิ์ของผู้ใช้งาน'} action={<div className="flex flex-wrap items-center gap-2"><FilterToggle expanded={filtersOpen} controls="student-directory-filters" activeCount={[search, level, group, isHistoricalTerm].filter(Boolean).length} onToggle={() => setFiltersOpen((open) => !open)} />{(search || level || group || isHistoricalTerm) && <Button type="button" appearance="subtle" icon={<X size={15} />} onClick={resetFilters}>ล้างตัวกรองทั้งหมด</Button>}</div>}>
+            <Panel title="รายชื่อนักศึกษา" icon={UsersThree} description={pagination ? `แสดง ${pagination.from ?? 0}-${pagination.to ?? 0} จากทั้งหมด ${pagination.total} คน` : 'ข้อมูลส่วนบุคคลละเอียดจะแสดงตามสิทธิ์ของผู้ใช้งาน'} action={<div className="flex flex-wrap items-center gap-2"><FilterToggle expanded={filtersOpen} controls="student-directory-filters" activeCount={[normalizedSearch, level, group, hasHistoricalFilter].filter(Boolean).length} onToggle={() => setFiltersOpen((open) => !open)} />{(normalizedSearch || level || group || hasHistoricalFilter) && <Button type="button" appearance="subtle" icon={<X size={15} />} onClick={resetFilters}>ล้างตัวกรองทั้งหมด</Button>}</div>}>
                 <FilterGrid id="student-directory-filters" open={filtersOpen} columns={canFilterGroups ? 4 : 3}>
                     <Field label="ภาคเรียน">
-                        <Select value={selectedTerm} onChange={(_, data) => { setTerm(data.value); setGroup(''); setPage(1); }} size="large" disabled={students.isPending}>
+                        <Select value={selectedTerm} onChange={(_, data) => updateFilters({ term: data.value, group: '', page: 1 })} size="large" disabled={!meta}>
                             {!meta?.filter_options.terms?.length && <option value="">ภาคเรียนปัจจุบัน</option>}
                             {(meta?.filter_options.terms ?? []).map((option) => <option key={option.value} value={String(option.value)}>{option.label}{String(option.value) === meta?.current_term ? ' (ปัจจุบัน)' : ''}</option>)}
                         </Select>
                     </Field>
                     <Field label="ค้นหา">
-                        <Input value={search} onChange={(_, data) => { setSearch(data.value); setPage(1); }} contentBefore={<MagnifyingGlass size={18} aria-hidden="true" />} placeholder="ชื่อ รหัส หรือกลุ่ม" size="large" />
+                        <Input
+                            value={search}
+                            onChange={(_, data) => setSearch(data.value)}
+                            onCompositionStart={() => setIsComposing(true)}
+                            onCompositionEnd={() => setIsComposing(false)}
+                            contentBefore={<MagnifyingGlass size={18} aria-hidden="true" />}
+                            placeholder="ชื่อ รหัส หรือกลุ่ม"
+                            size="large"
+                        />
                     </Field>
                     <Field label="ระดับการศึกษา">
-                        <Select value={level} onChange={(_, data) => { setLevel(data.value); setGroup(''); setPage(1); }} size="large">
+                        <Select value={level} onChange={(_, data) => updateFilters({ level: data.value, group: '', page: 1 })} size="large">
                             <option value="">ทั้งหมด</option>
                             <option value="1">ประถมศึกษา</option>
                             <option value="2">มัธยมศึกษาตอนต้น</option>
@@ -548,18 +598,24 @@ export function StudentsPage() {
                         </Select>
                     </Field>
                     {canFilterGroups && <Field label="กลุ่มเรียน">
-                        <Select value={group} onChange={(_, data) => { setGroup(data.value); setPage(1); }} size="large">
+                        <Select value={group} onChange={(_, data) => updateFilters({ group: data.value, page: 1 })} size="large">
                             <option value="">{role === 'teacher' ? 'เฉพาะกลุ่มที่รับผิดชอบ' : 'ทุกกลุ่มเรียน'}</option>
                             {retainedGroupOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                         </Select>
                     </Field>}
                 </FilterGrid>
-                {students.isPending && <QuerySkeleton />}
-                {students.isError && <QueryError onRetry={() => students.refetch()} />}
-                {students.data && <DataTable data={rows} columns={columns} disableExport={students.isFetching || students.isError} pageSize={perPage} showPagination={false} minWidth="wide" responsiveMode="cards" emptyTitle="ไม่พบนักศึกษา" emptyDescription="ลองเปลี่ยนคำค้น ระดับ หรือกลุ่มเรียน" />}
-                {pagination && <Pagination currentPage={pagination.current_page} totalPages={pagination.last_page} totalItems={pagination.total} pageSize={perPage} itemLabel="คน" disabled={students.isFetching} onPageChange={setPage} onPageSizeChange={(nextPageSize) => { setPerPage(nextPageSize); setPage(1); }} />}
+                <div className="min-h-5">
+                    {filters.showLoading && !searchPending && students.isFetching && (
+                        <Spinner label="กำลังโหลดรายชื่อนักศึกษา" size="tiny" className="motion-reduce:[&_.MuiCircularProgress-root]:hidden" />
+                    )}
+                </div>
+                {!searchPending && students.isError && <QueryError onRetry={() => students.refetch()} />}
+                <div aria-busy={updating}>
+                    {directory && <DataTable data={rows} columns={columns} exportDisabled={updating || students.isError} pageSize={pagination?.per_page ?? perPage} showPagination={false} minWidth="wide" responsiveMode="cards" emptyTitle="ไม่พบนักศึกษา" emptyDescription="ลองเปลี่ยนคำค้น ระดับ หรือกลุ่มเรียน" />}
+                    {pagination && <Pagination currentPage={pagination.current_page} totalPages={pagination.last_page} totalItems={pagination.total} pageSize={pagination.per_page} itemLabel="คน" disabled={updating} onPageChange={(nextPage) => updateFilters({ page: nextPage })} onPageSizeChange={(nextPageSize) => updateFilters({ perPage: nextPageSize, page: 1 })} />}
+                </div>
             </Panel>
-            {editingSocialStudent && (
+            {scopeReady && editingSocialStudent && (
                 <StudentSocialModal
                     student={editingSocialStudent}
                     onClose={() => setEditingSocialStudent(null)}

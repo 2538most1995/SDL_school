@@ -14,7 +14,10 @@ automatically. Existing dashboard/news/sidebar skeletons register through
 `LocalLoadingIndicator` or `useLocalLoadingIndicator`. The global indicator stays
 hidden while any registered local indicator or existing mutation overlay is
 active. Import-job polling opts out with `meta: { loadingIndicator: 'silent' }`
-because its existing progress panel already reports the operation.
+because its existing progress panel already reports the operation. The student
+directory also opts out of the overlay. Initial loads, filter changes and
+pagination use a 16 px inline indicator above the table. Typing and search
+requests keep the last results visible without an indicator.
 
 For new screens:
 
@@ -24,8 +27,8 @@ For new screens:
   React Query. Existing export/attachment/print-document waits use this hook.
 - Use `CenteredDataLoading` for a bounded file/image preview that previously
   showed plain waiting text. It registers as local feedback automatically.
-- Reserve `loadingIndicator: 'silent'` for background work with existing feedback;
-  ordinary data queries need no extra configuration.
+- Use `loadingIndicator: 'silent'` when a screen manages its own loading feedback
+  or keeps existing content visible during a search.
 
 Activity cleanup is idempotent and reference counted, so overlapping waits,
 navigation and React StrictMode do not clear another indicator or leave loading

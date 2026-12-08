@@ -114,6 +114,7 @@ final class PaginatedStudentDirectoryTest extends TestCase
 
         $this->getJson('/api/v1/students?term=2/2568&per_page=1&include_term_gpa=1')->assertOk()
             ->assertJsonPath('meta.pagination.total', 2)
+            ->assertJsonPath('meta.summary.average_gpax', 3.4)
             ->assertJsonPath('data.0.code', '1000000001')
             ->assertJsonPath('data.0.academic.term_gpa', 3.4);
         self::assertSame([['1000000001', '1000000001']], $reads);
@@ -245,7 +246,9 @@ final class PaginatedStudentDirectoryTest extends TestCase
             $this->student($level, "{$level}999999999", '69/1');
         }
         $this->grade(1, '1000000001', '69/1', 'E', '4');
-        $this->grade(1, '1000000001', '68/2', 'C', '3'); // no repeated credits
+        $this->grade(1, '1000000001', '68/2', 'C', '2'); // Repeated grades affect GPAX without repeating credits.
+        $this->grade(1, '1000000001', '68/2', 'E', '0');
+        $this->grade(1, '1000000001', '68/2', 'unknown-subject', '4');
         DB::table($this->table(1, 'activity'))->insert([
             ['_perf_std10' => '1000000001', '_perf_semestry' => '68/2', 'hour' => '40'],
             ['_perf_std10' => '1000000001', '_perf_semestry' => '69/1', 'hour' => '160'],
@@ -262,13 +265,19 @@ final class PaginatedStudentDirectoryTest extends TestCase
         $sql = implode("\n", $queries);
         self::assertStringContainsString('directory_page ORDER BY code ASC', $sql);
         self::assertStringContainsString('LIMIT ? OFFSET ?', $sql);
+        $summaryQuery = array_values(array_filter($queries, static fn ($query) => str_contains($query, 'directory_summary')));
+        self::assertCount(1, $summaryQuery);
+        self::assertStringNotContainsString('earned_subjects', $summaryQuery[0]);
+        self::assertStringNotContainsString('_activity', $summaryQuery[0]);
         foreach (['registered_address', 'current_address', 'phone', 'email', 'last_updated'] as $unneeded) {
             self::assertStringNotContainsString($unneeded, $sql);
         }
         $this->getJson('/api/v1/students?term=2/2568&search=1000000001')->assertOk()
-            ->assertJsonPath('meta.summary.total', 1)->assertJsonPath('data.0.academic.credits_earned', 3)
-            ->assertJsonPath('data.0.academic.kpch_hours', 40)->assertJsonPath('data.0.academic.gpax', 3);
-        $this->getJson('/api/v1/students?term=1/2569&search=1000000001')->assertOk()->assertJsonPath('data.0.academic.credits_earned', 5)->assertJsonPath('data.0.academic.kpch_hours', 200)->assertJsonPath('data.0.academic.gpax', 3.25);
+            ->assertJsonPath('meta.summary.total', 1)->assertJsonPath('meta.summary.average_gpax', 2.5)->assertJsonPath('data.0.academic.credits_earned', 3)
+            ->assertJsonPath('data.0.academic.kpch_hours', 40)->assertJsonPath('data.0.academic.gpax', 2.5);
+        $this->getJson('/api/v1/students?term=1/2569&search=1000000001')->assertOk()
+            ->assertJsonPath('meta.summary.average_gpax', 2.88)->assertJsonPath('data.0.academic.credits_earned', 5)
+            ->assertJsonPath('data.0.academic.kpch_hours', 200)->assertJsonPath('data.0.academic.gpax', 2.88);
         $this->getJson('/api/v1/students?term=2/2567')->assertOk()->assertJsonCount(0, 'data')->assertJsonCount(2, 'meta.filter_options.terms');
     }
 
