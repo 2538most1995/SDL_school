@@ -3395,3 +3395,193 @@ textarea {
 }
 [data-ui-mode='dark'] .student-profile-tab__icon { color: var(--ui-text); }
 [data-ui-mode='dark'] .student-profile-navigation .student-profile-tab:not(.Mui-selected):hover { background: var(--ui-surface-subtle); }
+
+/* Sortable final exam averages & term comparison dialog */
+.final-averages-subtitle,
+.final-averages-muted {
+    color: var(--ui-text-muted);
+}
+.final-averages-scope,
+.final-averages-subject-cell {
+    color: var(--ui-text);
+}
+.final-averages-empty {
+    border-color: var(--ui-border);
+    color: var(--ui-text-muted);
+    background: var(--ui-surface-muted);
+}
+.final-averages-table-wrap {
+    max-block-size: min(54vh, 520px);
+    border-color: var(--ui-border);
+    background: var(--ui-surface);
+}
+.final-averages-table-wrap:focus-visible {
+    outline: 2px solid var(--ui-accent-600);
+    outline-offset: 2px;
+}
+.final-averages-table {
+    border-collapse: separate;
+    border-spacing: 0;
+}
+.final-averages-compare-table {
+    min-inline-size: 32rem;
+}
+.final-averages-thead {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    background: var(--ui-surface-muted);
+    color: var(--ui-text);
+}
+.final-averages-thead th {
+    border-bottom: 1px solid var(--ui-border);
+    background: var(--ui-surface-muted);
+}
+.final-averages-sort-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    width: 100%;
+    min-height: 40px;
+    padding: 0.55rem 0.65rem;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    line-height: 1.35;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+.final-averages-sort-btn.is-left { justify-content: flex-start; text-align: left; }
+.final-averages-sort-btn.is-right { justify-content: flex-end; text-align: right; }
+@media (min-width: 768px) {
+    .final-averages-sort-btn { padding: 0.6rem 0.75rem; }
+}
+@media (hover: hover) {
+    .final-averages-sort-btn:hover { background: var(--ui-surface-subtle); }
+}
+.final-averages-sort-btn:focus-visible {
+    outline: 2px solid var(--ui-accent-600);
+    outline-offset: -2px;
+}
+.final-averages-sort-label {
+    white-space: normal;
+}
+@media (min-width: 768px) {
+    .final-averages-sort-label { white-space: nowrap; }
+}
+.final-averages-sort-icon { flex-shrink: 0; }
+.final-averages-sort-icon .sort-up,
+.final-averages-sort-icon .sort-down { opacity: 0.34; transition: opacity 140ms ease, color 140ms ease; }
+.final-averages-th-sortable[aria-sort='ascending'] .final-averages-sort-btn,
+.final-averages-th-sortable[aria-sort='descending'] .final-averages-sort-btn {
+    color: var(--ui-accent-800);
+}
+.final-averages-th-sortable[aria-sort='ascending'] .sort-up { opacity: 1; color: var(--ui-accent-700); }
+.final-averages-th-sortable[aria-sort='ascending'] .sort-down { opacity: 0.14; }
+.final-averages-th-sortable[aria-sort='descending'] .sort-down { opacity: 1; color: var(--ui-accent-700); }
+.final-averages-th-sortable[aria-sort='descending'] .sort-up { opacity: 0.14; }
+.final-averages-row > th,
+.final-averages-row > td {
+    border-bottom: 1px solid var(--ui-border);
+}
+.final-averages-row:last-child > th,
+.final-averages-row:last-child > td {
+    border-bottom: 0;
+}
+.final-averages-row:nth-child(even) {
+    background: var(--ui-surface-muted);
+}
+.final-averages-score-cell {
+    color: var(--ui-accent-800);
+}
+.final-averages-compare-summary {
+    border-color: var(--ui-border);
+    background: var(--ui-surface-muted);
+}
+.final-averages-compare-heading {
+    color: var(--ui-text-muted);
+}
+.final-averages-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-height: 30px;
+    padding: 0.2rem 0.6rem;
+    border: 1px solid var(--ui-border);
+    border-radius: 999px;
+    background: var(--ui-surface);
+    color: var(--ui-text);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.3;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.final-averages-filter-chip:focus-visible {
+    outline: 2px solid var(--ui-accent-600);
+    outline-offset: 2px;
+}
+.final-averages-filter-chip.is-neutral.is-active {
+    border-color: var(--ui-accent-700);
+    background: var(--ui-accent-700);
+    color: #fff;
+}
+.final-averages-filter-chip.is-higher { border-color: #a7f3d0; background: #ecfdf5; color: #065f46; }
+.final-averages-filter-chip.is-higher.is-active { border-color: #059669; background: #059669; color: #fff; }
+.final-averages-filter-chip.is-lower { border-color: #fecdd3; background: #fff1f2; color: #9f1239; }
+.final-averages-filter-chip.is-lower.is-active { border-color: #e11d48; background: #e11d48; color: #fff; }
+.final-averages-filter-chip.is-equal { border-color: #cbd5e1; background: #f8fafc; color: #334155; }
+.final-averages-filter-chip.is-equal.is-active { border-color: #475569; background: #475569; color: #fff; }
+.final-averages-filter-chip.is-single { border-color: #fde68a; background: #fffbeb; color: #92400e; }
+.final-averages-filter-chip.is-single.is-active { border-color: #d97706; background: #d97706; color: #fff; }
+.final-averages-delta.is-higher { color: #047857; }
+.final-averages-delta.is-lower { color: #be123c; }
+.final-averages-delta.is-equal { color: var(--ui-text-muted); }
+.final-averages-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.14rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.35;
+}
+.final-averages-badge.is-higher { background: #d1fae5; color: #065f46; }
+.final-averages-badge.is-lower { background: #ffe4e6; color: #9f1239; }
+.final-averages-badge.is-equal { background: #e2e8f0; color: #334155; }
+.final-averages-badge.is-single { background: #fef3c7; color: #92400e; }
+[data-ui-mode='dark'] .final-averages-th-sortable[aria-sort='ascending'] .final-averages-sort-btn,
+[data-ui-mode='dark'] .final-averages-th-sortable[aria-sort='descending'] .final-averages-sort-btn,
+[data-ui-mode='dark'] .final-averages-score-cell {
+    color: var(--ui-accent-200);
+}
+[data-ui-mode='dark'] .final-averages-th-sortable[aria-sort='ascending'] .sort-up,
+[data-ui-mode='dark'] .final-averages-th-sortable[aria-sort='descending'] .sort-down {
+    color: var(--ui-accent-300);
+}
+[data-ui-mode='dark'] .final-averages-filter-chip.is-higher { border-color: rgb(52 211 153 / 0.35); background: rgb(6 78 59 / 0.45); color: #a7f3d0; }
+[data-ui-mode='dark'] .final-averages-filter-chip.is-higher.is-active { border-color: #10b981; background: #059669; color: #fff; }
+[data-ui-mode='dark'] .final-averages-filter-chip.is-lower { border-color: rgb(251 113 133 / 0.35); background: rgb(136 19 55 / 0.45); color: #fecdd3; }
+[data-ui-mode='dark'] .final-averages-filter-chip.is-lower.is-active { border-color: #f43f5e; background: #e11d48; color: #fff; }
+[data-ui-mode='dark'] .final-averages-filter-chip.is-equal { border-color: #475569; background: #1e293b; color: #e2e8f0; }
+[data-ui-mode='dark'] .final-averages-filter-chip.is-equal.is-active { border-color: #94a3b8; background: #475569; color: #fff; }
+[data-ui-mode='dark'] .final-averages-filter-chip.is-single { border-color: rgb(251 191 36 / 0.35); background: rgb(120 53 15 / 0.45); color: #fde68a; }
+[data-ui-mode='dark'] .final-averages-filter-chip.is-single.is-active { border-color: #f59e0b; background: #d97706; color: #fff; }
+[data-ui-mode='dark'] .final-averages-delta.is-higher { color: #6ee7b7; }
+[data-ui-mode='dark'] .final-averages-delta.is-lower { color: #fda4af; }
+[data-ui-mode='dark'] .final-averages-badge.is-higher { background: rgb(6 78 59 / 0.65); color: #a7f3d0; }
+[data-ui-mode='dark'] .final-averages-badge.is-lower { background: rgb(136 19 55 / 0.65); color: #fecdd3; }
+[data-ui-mode='dark'] .final-averages-badge.is-equal { background: #334155; color: #e2e8f0; }
+[data-ui-mode='dark'] .final-averages-badge.is-single { background: rgb(120 53 15 / 0.65); color: #fde68a; }
+@media (prefers-reduced-motion: reduce) {
+    .final-averages-sort-btn,
+    .final-averages-sort-icon .sort-up,
+    .final-averages-sort-icon .sort-down,
+    .final-averages-filter-chip {
+        transition: none;
+    }
+}
