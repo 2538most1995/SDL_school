@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ImportedScoreAutosave, scoreFields, scoreValues } from '../../resources/js/features/learning/importedScoreAutosave.ts';
+import {
+    canEnterImportedScore,
+    ImportedScoreAutosave,
+    scoreEntryUnavailableReason,
+    scoreFields,
+    scoreValues,
+    selectScoreEntryRows,
+} from '../../resources/js/features/learning/importedScoreAutosave.ts';
 
 const blank = () => Array(11).fill('');
 const initial = () => ({ a: { fields: blank(), token: 'original-a' }, b: { fields: blank(), token: 'original-b' } });
@@ -115,4 +122,23 @@ test('a completion conflict can be resolved without losing another learner draft
     assert.equal(queue.getSnapshot().b.fields[10], '30');
     assert.equal(await queue.flush(), true);
     queue.stop();
+});
+
+test('bulk score entry includes previously completed rows and keeps transfers or special grades protected', () => {
+    const rows = [
+        { id: 'completed', edit_token: 'tok-1', entry_completed: true, grade: '4', is_transferred: false },
+        { id: 'pending', edit_token: 'tok-2', entry_completed: false, grade: null, is_transferred: false },
+        { id: 'absent', edit_token: 'tok-3', entry_completed: true, grade: 'ข', is_transferred: false },
+        { id: 'transferred', edit_token: 'tok-4', entry_completed: false, grade: '4', is_transferred: true },
+        { id: 'special', edit_token: 'tok-5', entry_completed: false, grade: ' มส ', is_transferred: false },
+        { id: 'missing-token', edit_token: '', entry_completed: false, grade: null, is_transferred: false },
+    ];
+
+    assert.deepEqual(selectScoreEntryRows(rows).map(row => row.id), ['completed', 'pending', 'absent']);
+    assert.equal(canEnterImportedScore(rows[0]), true);
+    assert.equal(canEnterImportedScore(rows[3]), false);
+    assert.equal(canEnterImportedScore(rows[4]), false);
+    assert.equal(scoreEntryUnavailableReason(true, [rows[0]]), undefined);
+    assert.equal(scoreEntryUnavailableReason(true, [rows[3], rows[4]]), 'ไม่มีรายการที่รองรับการกรอกคะแนนในหน้านี้');
+    assert.equal(scoreEntryUnavailableReason(false, [rows[0]]), 'ยังไม่พร้อมกรอกคะแนน กรุณาตรวจสิทธิ์และการอัปเดตฐานข้อมูล');
 });

@@ -12,6 +12,32 @@ export type ScoreSaveState = {
 };
 export type ScoreSaveResult = { edit_token: string; grade?: string | null };
 export type ScorePersistence = (key: string, fields: ScoreFields, token: string) => Promise<ScoreSaveResult>;
+export type ScoreEntryRowCandidate = {
+    edit_token?: string | null;
+    is_transferred?: boolean;
+    grade?: string | null;
+    entry_completed?: boolean;
+};
+
+const NON_EDITABLE_GRADES = new Set(['ม', 'มส', 'ผ', 'มผ', 'ร']);
+
+export function canEnterImportedScore(row: ScoreEntryRowCandidate): boolean {
+    return !!row.edit_token && !row.is_transferred && !NON_EDITABLE_GRADES.has(row.grade?.trim() ?? '');
+}
+
+export function selectScoreEntryRows<T extends ScoreEntryRowCandidate>(rows: T[]): T[] {
+    return rows.filter(canEnterImportedScore);
+}
+
+export function scoreEntryUnavailableReason(canBulkEdit: boolean | undefined, rows: ScoreEntryRowCandidate[]): string | undefined {
+    if (!canBulkEdit) {
+        return 'ยังไม่พร้อมกรอกคะแนน กรุณาตรวจสิทธิ์และการอัปเดตฐานข้อมูล';
+    }
+    if (selectScoreEntryRows(rows).length === 0) {
+        return 'ไม่มีรายการที่รองรับการกรอกคะแนนในหน้านี้';
+    }
+    return undefined;
+}
 
 export function scoreFields(row: { assessment_scores: Array<number | null>; midterm_score: number | null; final_exam_score: number | null }): ScoreFields {
     return [...Array.from({ length: 9 }, (_, i) => row.assessment_scores[i] ?? null), row.midterm_score, row.final_exam_score].map(value => value == null ? '' : String(value));

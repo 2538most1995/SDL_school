@@ -73,8 +73,6 @@ final class ImportedScoreEditService
                 $row = (array) $matching->first();
                 if (($input['entry_mode'] ?? 'individual') === 'bulk') {
                     abort_unless(Schema::hasTable('imported_score_completions'), 503, 'กรุณารัน migration สำหรับการกรอกคะแนนทั้งตาราง');
-                    abort_if(DB::table('imported_score_completions')->where('district_id', $districtId)->where('batch_key', $batch)
-                        ->where('score_key', self::scoreKey(self::rowState($row, $input)))->exists(), 409, 'รายการนี้บันทึกเสร็จแล้ว กรุณาเปิดแก้ไขทีละคน');
                 }
 
                 abort_if(trim((string) ($row['typ_code'] ?? '')) === '1'

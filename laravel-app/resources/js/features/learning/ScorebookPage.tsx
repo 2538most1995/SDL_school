@@ -11,7 +11,6 @@ import {
     WarningCircle,
     NotePencil,
     CheckCircle,
-    LockKey,
 } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
@@ -29,7 +28,16 @@ import { downloadExcel } from '../../lib/excel';
 import { retainSelectedFilterOption } from '../../lib/filterOptions';
 import { getFeatureDataWithDemo, sendFeatureData } from '../api';
 import { FinalExamAverages } from './FinalExamAverages';
-import { ImportedScoreAutosave, scoreFields, scoreValues, type ScoreSaveResult, type ScoreSaveState } from './importedScoreAutosave';
+import {
+    canEnterImportedScore,
+    ImportedScoreAutosave,
+    scoreEntryUnavailableReason,
+    scoreFields,
+    scoreValues,
+    selectScoreEntryRows,
+    type ScoreSaveResult,
+    type ScoreSaveState,
+} from './importedScoreAutosave';
 import { auditIssueColorClass, buildImportedScoresPath, formatAuditIssueText, formatAuditStatusText, importedAssessmentLabels, isLowImportedMidtermScore, normalizeAssessmentScores } from './importedScores';
 
 function formatScore(value: number | string): string {
@@ -149,7 +157,7 @@ const emptyScoreSaves: Record<string, ScoreSaveState> = {};
 const subscribeNoScoreSaves = () => () => {};
 const getNoScoreSaves = () => emptyScoreSaves;
 const scoreRowKey = (row: ImportedScoreRow) => JSON.stringify([row.level, row.student_code, row.subject_code, row.academic_term, !!row.is_remedial]);
-const canEnterScore = (row: ImportedScoreRow) => !!row.edit_token && !row.is_transferred && !['ม', 'มส', 'ผ', 'มผ', 'ร'].includes(row.grade ?? '');
+const canEnterScore = canEnterImportedScore;
 
 function ImportedScoresPage() {
     const { role } = useDemoRole();
@@ -210,7 +218,7 @@ function ImportedScoresPage() {
     const scoreLabels = useMemo(() => importedAssessmentLabels(data?.score_labels), [data?.score_labels]);
     const startEntry = (mode: 'bulk' | 'individual', candidates: ImportedScoreRow[]) => {
         if (!data?.batch_key) return;
-        const eligible = candidates.filter(row => canEnterScore(row) && (mode === 'individual' || !row.entry_completed));
+        const eligible = selectScoreEntryRows(candidates);
         if (!eligible.length) return;
         const originals = Object.fromEntries(eligible.map(row => [scoreRowKey(row), row]));
         const batch = data.batch_key;
@@ -233,9 +241,7 @@ function ImportedScoresPage() {
     const hasUnsaved = Object.values(saves).some(row => row.status !== 'saved');
     const errors = Object.values(saves).filter(row => row.status === 'error');
     const savedCount = Object.values(saves).filter(row => row.savedVersion > 0 && row.status === 'saved').length;
-    const availableEntryCount = rows.filter(row => canEnterScore(row) && !row.entry_completed).length;
-    const entryUnavailableReason = !data?.can_bulk_edit ? 'ยังไม่พร้อมกรอกคะแนน กรุณาตรวจสิทธิ์และการอัปเดตฐานข้อมูล'
-        : availableEntryCount === 0 ? 'รายการในหน้านี้บันทึกเสร็จแล้วหรือไม่รองรับการกรอก ให้กดแก้ไขทีละคน' : undefined;
+    const entryUnavailableReason = scoreEntryUnavailableReason(data?.can_bulk_edit, rows);
     useEffect(() => {
         if (!hasUnsaved) return;
         const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
@@ -274,7 +280,7 @@ function ImportedScoresPage() {
                 rows: old.data.rows.map(row => completedKeys.has(scoreRowKey(row)) ? { ...row, entry_completed: true } : row) } } : old);
             session.queue.stop(); setSession(null);
             await queryClient.invalidateQueries();
-            showSuccessAlert('บันทึกเสร็จแล้ว หากต้องการเปลี่ยนคะแนนให้กดแก้ไขทีละคน');
+            showSuccessAlert('บันทึกเสร็จแล้ว สามารถกดกรอกคะแนนหรือแก้ไขรายคนเพื่อปรับคะแนนได้อีก');
         } catch (error) {
             if (error instanceof ApiError) {
                 const keys = Object.keys(session.originals);
@@ -298,7 +304,7 @@ function ImportedScoresPage() {
             if (!latest?.edit_token) throw new Error('ไม่พบรายการคะแนนล่าสุด');
             queryClient.setQueryData<typeof importedScores.data>(scoreQueryKey, old => old ? { ...old, data: { ...old.data,
                 rows: old.data.rows.map(row => scoreRowKey(row) === key ? latest : row) } } : old);
-            if (session.mode === 'bulk' && latest.entry_completed) {
+            if (!canEnterScore(latest)) {
                 delete session.originals[key]; session.queue.remove(key);
                 if (!Object.keys(session.originals).length) { session.queue.stop(); setSession(null); }
             } else {
@@ -435,7 +441,7 @@ function ImportedScoresPage() {
 
     return <div>
         <PageHeader category="learning" title="คะแนนจากข้อมูลนำเข้า" description="กรอกและแก้ไขคะแนนย่อย คะแนนเก็บ และคะแนนสอบปลายภาคจากข้อมูล ITW ที่นำเข้า" icon={Database} actions={rows.length > 0 ? <Button type="button" appearance="outline" icon={<ExcelFileIcon size={18} />} onClick={exportImportedScores}>ส่งออก Excel</Button> : undefined} />
-        <p className="mb-5 text-sm leading-6 text-slate-600">เลือกกลุ่มเรียนหรือรายวิชา แล้วกด <strong className="text-slate-900">กรอกคะแนน</strong> เพื่อกรอกทุกแถวในหน้านี้ ระบบบันทึกอัตโนมัติ เมื่อเสร็จให้กด <strong className="text-slate-900">บันทึกเสร็จ</strong> เพื่อปิดช่องกรอก รายการที่เสร็จแล้วแก้ไขได้ทีละคน</p>
+        <p className="mb-5 text-sm leading-6 text-slate-600">เลือกกลุ่มเรียนหรือรายวิชา แล้วกด <strong className="text-slate-900">กรอกคะแนน</strong> เพื่อกรอกหรือแก้ไขทุกแถวในหน้านี้ ระบบบันทึกอัตโนมัติ เมื่อเสร็จให้กด <strong className="text-slate-900">บันทึกเสร็จ</strong> เพื่อปิดช่องกรอก รายการที่บันทึกแล้วสามารถกดกรอกคะแนนใหม่หรือแก้ไขรายคนได้ตลอด</p>
         {!data?.can_edit && data && <p role="status" className="mb-4 rounded-xl bg-sky-50 p-4 text-sm text-sky-950">ขณะนี้เปิดดูคะแนนได้ การกรอกคะแนนต้องเปิดสิทธิ์เขียนข้อมูลและติดตั้งตารางบันทึกคะแนนก่อน</p>}
         {data?.can_edit && !data.can_bulk_edit && <p role="status" className="mb-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-950">กรุณาอัปเดตฐานข้อมูลเพื่อเปิดปุ่มกรอกคะแนนและบันทึกเสร็จ</p>}
         {entryActive && <div className="mb-4 rounded-xl border border-brand-200 bg-brand-50 p-4 text-sm text-brand-950">
@@ -511,7 +517,7 @@ function ImportedScoresPage() {
             <div className="score-panel-actions flex flex-wrap items-center gap-2">
                 {!entryActive && <div className="score-entry-start">
                     <Button type="button" appearance="primary" size="small" className="score-entry-start-button" icon={<NotePencil size={18} weight="bold" />} disabled={importedScores.isFetching || !!entryUnavailableReason} title={entryUnavailableReason} onClick={() => startEntry('bulk', rows)}>กรอกคะแนน</Button>
-                    {data && entryUnavailableReason && <span className="score-entry-unavailable">{data.can_bulk_edit ? 'เสร็จแล้ว / แก้ไขทีละคน' : 'ยังไม่เปิดให้กรอก'}</span>}
+                    {data && entryUnavailableReason && <span className="score-entry-unavailable">{data.can_bulk_edit ? 'ไม่มีรายการให้กรอก' : 'ยังไม่เปิดให้กรอก'}</span>}
                 </div>}
                 {!entryActive && <>
                 <FinalExamAverages
@@ -680,8 +686,8 @@ function ImportedScoresPage() {
                                     {state.error && <p id={`score-error-${rowIndex}`} role="alert" className="mt-1 break-words text-rose-700">{state.error}</p>}
                                     {state.status === 'error' && <button type="button" disabled={finishing} onClick={() => state.conflict ? void reloadScore(key) : session?.queue.retry(key)} className="mt-2 rounded border border-rose-300 px-2 py-2 font-bold text-rose-800">{state.conflict ? 'ใช้คะแนนล่าสุด' : 'ลองบันทึกอีกครั้ง'}</button>}
                                 </div> : (row.entry_completed || data?.can_bulk_edit && !entryActive && canEnterScore(row)) && <div className="score-row-actions">
-                                    {row.entry_completed && <span className="score-row-completed" title="บันทึกเสร็จแล้ว"><LockKey size={12} aria-hidden="true" /> เสร็จแล้ว</span>}
-                                    {data?.can_bulk_edit && !entryActive && canEnterScore(row) && <button type="button" disabled={importedScores.isFetching} onClick={() => startEntry('individual', [row])} className="score-row-edit" aria-label={`แก้ไขคะแนน ${row.full_name} ${row.subject_code}`} title="แก้ไขคะแนนทีละคน"><NotePencil size={13} aria-hidden="true" />แก้ไข</button>}
+                                    {row.entry_completed && <span className="score-row-completed" title="บันทึกเสร็จแล้ว"><CheckCircle size={12} aria-hidden="true" /> เสร็จแล้ว</span>}
+                                    {data?.can_bulk_edit && !entryActive && canEnterScore(row) && <button type="button" disabled={importedScores.isFetching} onClick={() => startEntry('individual', [row])} className="score-row-edit" aria-label={`แก้ไขคะแนน ${row.full_name} ${row.subject_code}`} title="แก้ไขคะแนนรายคน"><NotePencil size={13} aria-hidden="true" />แก้ไข</button>}
                                 </div>}
                             </td>
                             {!entryActive && <td className="border-b border-r border-slate-200 px-3 py-3"><p className="font-bold text-slate-800">{row.group_name || row.group_code || '-'}</p>{row.group_name && row.group_code && <p className="mt-1 font-mono text-xs text-slate-500">{row.group_code}</p>}</td>}

@@ -566,7 +566,7 @@ final class ImportExportTest extends TestCase
         $this->assertSame('1/2569', $data['term']);
     }
 
-    public function test_autosave_returns_next_token_and_finishing_persists_bulk_lock_but_allows_individual_edits(): void
+    public function test_autosave_returns_next_token_and_allows_bulk_and_individual_edits_after_completion(): void
     {
         $input = $this->prepareDirectScores();
         $this->getJson('/api/v1/learning/scores/imported')->assertOk()->assertJsonPath('data.can_bulk_edit', true);
@@ -580,9 +580,16 @@ final class ImportExportTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['event' => 'learning.imported_score.completed', 'user_id' => $this->admin->id]);
         $row = collect($this->getJson('/api/v1/learning/scores/imported')->assertOk()->json('data.rows'))->firstWhere('subject_code', 'TEST01');
         $this->assertTrue($row['entry_completed']);
-        $this->putJson('/api/v1/learning/scores/imported', [...$input, 'final_exam_score' => 20, 'entry_mode' => 'bulk'])->assertConflict();
-        $this->putJson('/api/v1/learning/scores/imported', [...$input, 'final_exam_score' => 20, 'entry_mode' => 'individual'])->assertOk();
+        $reopenedBulk = $this->putJson('/api/v1/learning/scores/imported', [...$input, 'final_exam_score' => 20, 'entry_mode' => 'bulk'])
+            ->assertOk()->json('data');
+        $this->assertNotSame($input['edit_token'], $reopenedBulk['edit_token']);
         $this->assertDatabaseHas('db_'.$this->batch.'_1_grade', ['_id' => 1, 'total' => 60]);
+        $this->putJson('/api/v1/learning/scores/imported', [...$input, 'final_exam_score' => 25, 'entry_mode' => 'bulk'])->assertConflict();
+        $individual = $this->putJson('/api/v1/learning/scores/imported', [...$input, 'final_exam_score' => 25, 'edit_token' => $reopenedBulk['edit_token'], 'entry_mode' => 'individual'])
+            ->assertOk()->json('data');
+        $this->assertDatabaseHas('db_'.$this->batch.'_1_grade', ['_id' => 1, 'total' => 65]);
+        $this->postJson('/api/v1/learning/scores/imported/complete', ['batch_key' => $this->batch, 'rows' => [[...$input, 'edit_token' => $individual['edit_token']]]])
+            ->assertOk()->assertJsonPath('data.completed', 1);
         $this->assertDatabaseCount('imported_score_completions', 1);
     }
 
