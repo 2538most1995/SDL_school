@@ -111,7 +111,7 @@
             vertical-align: bottom;
         }
 
-        /* ===== Page 2: Assessment Criteria (การวัดและประเมินผลการเรียนรู้) ===== */
+        /* ===== Assessment Criteria (การวัดและประเมินผลการเรียนรู้) ===== */
         .criteria-title {
             text-align: center;
             font-size: 17pt;
@@ -147,7 +147,7 @@
             vertical-align: top;
         }
 
-        /* ===== Page 3..N: Score Table (Landscape A4) ===== */
+        /* ===== Score Table (Landscape A4) ===== */
         .score-top-table {
             width: 100%;
             border-collapse: collapse;
@@ -405,7 +405,64 @@
         </tr>
     </table>
 
-    {{-- ==================== PAGE 2: ASSESSMENT CRITERIA ==================== --}}
+    {{-- ==================== PAGE 2..N: SCORE SHEET (LANDSCAPE A4) ==================== --}}
+    @foreach ($booklet['score_pages'] as $scorePage)
+        <pagebreak orientation="L" margin-left="10" margin-right="10" margin-top="10" margin-bottom="10" />
+
+        <table class="score-top-table">
+            <tr>
+                <td style="width: 28mm;">&nbsp;</td>
+                <td style="text-align: center;">
+                    <div class="score-main-title">การประเมินผลการเรียน</div>
+                    <div class="score-ratio-title">อัตราส่วนคะแนนระหว่างภาคเรียน : ปลายภาค = {{ $booklet['midterm_ratio'] }} : {{ $booklet['final_ratio'] }}</div>
+                </td>
+                <td class="score-page-no" style="width: 28mm;">หน้าที่ {{ $scorePage['page_number'] }}/{{ $scorePage['total_pages'] }}</td>
+            </tr>
+        </table>
+
+        <table class="score-grid">
+            <thead>
+                <tr>
+                    <th rowspan="3" class="col-no" style="text-align: center; padding-right: 0.8mm !important;">เลขที่</th>
+                    <th rowspan="3" class="col-code">รหัสประจำตัว</th>
+                    <th rowspan="3" class="col-name" style="text-align: center; padding-left: 0.8mm !important;">ชื่อ - ชื่อสกุล</th>
+                    <th colspan="13">การวัดผลและประเมินผลการเรียนรายวิชา {{ $booklet['subject_code'] }}</th>
+                    <th rowspan="3" class="col-remark" style="text-align: center;">หมายเหตุ</th>
+                </tr>
+                <tr>
+                    <th colspan="10">คะแนนระหว่างภาคเรียน</th>
+                    <th rowspan="2" class="rotated-th col-sum" text-rotate="90">คะแนนสอบปลายภาค</th>
+                    <th rowspan="2" class="rotated-th col-sum" text-rotate="90">รวมคะแนนทั้งสิ้น</th>
+                    <th rowspan="2" class="rotated-th col-sum" text-rotate="90">ระดับผลการเรียน</th>
+                </tr>
+                <tr>
+                    @foreach ($assessment_headers as $headerLabel)
+                        <th class="rotated-th col-sub" text-rotate="90">{{ $headerLabel }}</th>
+                    @endforeach
+                    <th class="rotated-th col-sum" text-rotate="90">รวมคะแนนระหว่างภาคเรียน</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach ($scorePage['rows'] as $row)
+                    <tr>
+                        <td class="col-no">{{ $row['number'] }}</td>
+                        <td class="col-code">{{ $row['student_code'] }}</td>
+                        <td class="col-name">{{ $row['full_name'] }}</td>
+                        @foreach ($row['assessments'] as $assessmentValue)
+                            <td class="col-sub">{{ $assessmentValue }}</td>
+                        @endforeach
+                        <td class="col-sum">{{ $row['midterm_score'] }}</td>
+                        <td class="col-sum">{{ $row['final_exam_score'] }}</td>
+                        <td class="col-sum">{{ $row['total_score'] }}</td>
+                        <td class="col-sum {{ $row['grade_is_red'] ? 'grade-red' : '' }}">{{ $row['grade'] }}</td>
+                        <td class="col-remark">{{ $row['remark'] }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endforeach
+
+    {{-- ==================== NEXT PAGE: ASSESSMENT CRITERIA ==================== --}}
     @if ($layout === 'full')
         <pagebreak orientation="P" margin-left="20" margin-right="18" margin-top="14" margin-bottom="14" />
 
@@ -484,63 +541,6 @@
             </tr>
         </table>
     @endif
-
-    {{-- ==================== PAGE 3..N: SCORE SHEET (LANDSCAPE A4) ==================== --}}
-    @foreach ($booklet['score_pages'] as $scorePage)
-        <pagebreak orientation="L" margin-left="10" margin-right="10" margin-top="10" margin-bottom="10" />
-
-        <table class="score-top-table">
-            <tr>
-                <td style="width: 28mm;">&nbsp;</td>
-                <td style="text-align: center;">
-                    <div class="score-main-title">การประเมินผลการเรียน</div>
-                    <div class="score-ratio-title">อัตราส่วนคะแนนระหว่างภาคเรียน : ปลายภาค = {{ $booklet['midterm_ratio'] }} : {{ $booklet['final_ratio'] }}</div>
-                </td>
-                <td class="score-page-no" style="width: 28mm;">หน้าที่ {{ $scorePage['page_number'] }}/{{ $scorePage['total_pages'] }}</td>
-            </tr>
-        </table>
-
-        <table class="score-grid">
-            <thead>
-                <tr>
-                    <th rowspan="3" class="col-no" style="text-align: center; padding-right: 0.8mm !important;">เลขที่</th>
-                    <th rowspan="3" class="col-code">รหัสประจำตัว</th>
-                    <th rowspan="3" class="col-name" style="text-align: center; padding-left: 0.8mm !important;">ชื่อ - ชื่อสกุล</th>
-                    <th colspan="13">การวัดผลและประเมินผลการเรียนรายวิชา {{ $booklet['subject_code'] }}</th>
-                    <th rowspan="3" class="col-remark" style="text-align: center;">หมายเหตุ</th>
-                </tr>
-                <tr>
-                    <th colspan="10">คะแนนระหว่างภาคเรียน</th>
-                    <th rowspan="2" class="rotated-th col-sum" text-rotate="90">คะแนนสอบปลายภาค</th>
-                    <th rowspan="2" class="rotated-th col-sum" text-rotate="90">รวมคะแนนทั้งสิ้น</th>
-                    <th rowspan="2" class="rotated-th col-sum" text-rotate="90">ระดับผลการเรียน</th>
-                </tr>
-                <tr>
-                    @foreach ($assessment_headers as $headerLabel)
-                        <th class="rotated-th col-sub" text-rotate="90">{{ $headerLabel }}</th>
-                    @endforeach
-                    <th class="rotated-th col-sum" text-rotate="90">รวมคะแนนระหว่างภาคเรียน</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach ($scorePage['rows'] as $row)
-                    <tr>
-                        <td class="col-no">{{ $row['number'] }}</td>
-                        <td class="col-code">{{ $row['student_code'] }}</td>
-                        <td class="col-name">{{ $row['full_name'] }}</td>
-                        @foreach ($row['assessments'] as $assessmentValue)
-                            <td class="col-sub">{{ $assessmentValue }}</td>
-                        @endforeach
-                        <td class="col-sum">{{ $row['midterm_score'] }}</td>
-                        <td class="col-sum">{{ $row['final_exam_score'] }}</td>
-                        <td class="col-sum">{{ $row['total_score'] }}</td>
-                        <td class="col-sum {{ $row['grade_is_red'] ? 'grade-red' : '' }}">{{ $row['grade'] }}</td>
-                        <td class="col-remark">{{ $row['remark'] }}</td>
-                    </tr>
-                @endforeach
-            </tbody>
-        </table>
-    @endforeach
 
     {{-- ==================== LAST PAGE: MORAL RUBRIC ==================== --}}
     @if ($layout === 'full')

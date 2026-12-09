@@ -405,7 +405,7 @@ function Ksn4PrintDialog({
                                     onChange={(_, option) => setLayout(option.value as Ksn4Layout)}
                                     inputProps={{ 'aria-label': 'ส่วนประกอบเอกสาร' }}
                                 >
-                                    <option value="full">ครบชุด กศน.4 (ปก + เกณฑ์วัดผล + ตารางคะแนน + เกณฑ์คุณธรรม)</option>
+                                    <option value="full">ครบชุด กศน.4 (ปก + ตารางคะแนน + เกณฑ์การวัดผล + เกณฑ์คุณธรรม)</option>
                                     <option value="compact">เฉพาะปกหน้าและตารางคะแนน (ประหยัดกระดาษ)</option>
                                 </Select>
                             </Field>
@@ -419,7 +419,7 @@ function Ksn4PrintDialog({
                                 onChange={(_, option) => setLayout(option.value as Ksn4Layout)}
                                 inputProps={{ 'aria-label': 'ส่วนประกอบเอกสาร' }}
                             >
-                                <option value="full">ครบชุด กศน.4 (ปก + เกณฑ์วัดผล + ตารางคะแนน + เกณฑ์คุณธรรม)</option>
+                                <option value="full">ครบชุด กศน.4 (ปก + ตารางคะแนน + เกณฑ์การวัดผล + เกณฑ์คุณธรรม)</option>
                                 <option value="compact">เฉพาะปกหน้าและตารางคะแนน (ประหยัดกระดาษ)</option>
                             </Select>
                         </Field>

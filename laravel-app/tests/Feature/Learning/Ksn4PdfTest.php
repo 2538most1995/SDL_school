@@ -183,6 +183,29 @@ final class Ksn4PdfTest extends TestCase
         $lookup = app(ThaiAdministrativeAreaLookup::class);
         $this->assertSame('พระนครศรีอยุธยา', $lookup->provinceForDistrict('เสนา'));
         $this->assertSame(['district' => 'เสนา', 'province' => 'พระนครศรีอยุธยา'], $lookup->districtForCode('1412'));
+
+        $this->bindSyntheticRepository();
+        $payload = app(Ksn4ExportService::class)->build($this->viewer('admin'), [
+            'mode' => 'subject',
+            'term' => '2/2569',
+            'level' => 1,
+            'group' => '210014',
+            'subject_code' => 'ทช11002',
+            'layout' => 'full',
+            'include_scores' => true,
+        ]);
+        $html = view('pdf.ksn4', $payload)->render();
+        $coverPos = strpos($html, '<div class="cover-code">กศน. 4-ถ</div>');
+        $scorePos = strpos($html, '<div class="score-main-title">การประเมินผลการเรียน</div>');
+        $criteriaPos = strpos($html, '<div class="criteria-title">การวัดและประเมินผลการเรียนรู้</div>');
+        $moralPos = strpos($html, '<div class="moral-title">เกณฑ์หรือข้อบ่งชี้ในการประเมินคุณธรรม</div>');
+        $this->assertIsInt($coverPos);
+        $this->assertIsInt($scorePos);
+        $this->assertIsInt($criteriaPos);
+        $this->assertIsInt($moralPos);
+        $this->assertLessThan($scorePos, $coverPos);
+        $this->assertLessThan($criteriaPos, $scorePos);
+        $this->assertLessThan($moralPos, $criteriaPos);
     }
 
     private function bindSyntheticRepository(): void
