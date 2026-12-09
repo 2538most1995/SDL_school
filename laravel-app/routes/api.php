@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\Learning\CourseRegistrationController;
 use App\Http\Controllers\Api\Learning\CourseRegistrationDocumentController;
 use App\Http\Controllers\Api\Learning\ExamAttendanceController;
 use App\Http\Controllers\Api\Learning\ExamScheduleDocumentController;
+use App\Http\Controllers\Api\Learning\Ksn4DocumentController;
 use App\Http\Controllers\Api\Learning\LearningContentController;
 use App\Http\Controllers\Api\Learning\LessonPlanController;
 use App\Http\Controllers\Api\Learning\OnlineClassroomController;
@@ -63,6 +64,7 @@ Route::prefix('v1')->group(function (): void {
     Route::get('/learning/exam-schedule/pdf', [ExamScheduleDocumentController::class, 'pdf'])->name('api.learning.exam-schedule.pdf');
     Route::get('/learning/registration/view', [CourseRegistrationDocumentController::class, 'html'])->name('api.learning.registration.view');
     Route::get('/learning/registration/pdf', [CourseRegistrationDocumentController::class, 'pdf'])->name('api.learning.registration.pdf');
+    Route::get('/learning/scores/ksn4/pdf', [Ksn4DocumentController::class, 'pdf'])->name('api.learning.scores.ksn4.pdf');
 
     if ((bool) config('sena.demo_mode')) {
         Route::get('/portal-demo', PortalDemoController::class);
@@ -186,6 +188,8 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/learning/scores/templates', [ScoreController::class, 'templates'])->middleware(['learning.schema', 'role:teacher,admin,super_admin']);
         Route::get('/learning/scores/imported', [ScoreController::class, 'imported'])->middleware(['learning.schema', 'role:teacher,admin,super_admin']);
         Route::get('/learning/scores/imported/final-averages', [ScoreController::class, 'finalExamAverages'])->middleware('role:teacher,admin,super_admin');
+        Route::get('/learning/scores/ksn4/options', [Ksn4DocumentController::class, 'options'])->middleware('role:teacher,admin,super_admin');
+        Route::get('/learning/scores/ksn4/signed-url', [Ksn4DocumentController::class, 'signedUrl'])->middleware('role:teacher,admin,super_admin');
         Route::get('/learning/exam-attendance/workspace', [ExamAttendanceController::class, 'workspace'])->middleware(['learning.schema', 'role:student,teacher,admin,super_admin']);
         Route::put('/learning/exam-attendance', [ExamAttendanceController::class, 'save'])->middleware(['learning.schema', 'role:teacher,admin,super_admin']);
         Route::get('/learning/exam-schedule/signed-url', [ExamScheduleDocumentController::class, 'signedUrl']);

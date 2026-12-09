@@ -34,31 +34,31 @@
       "_IconBase.es-BQZswDFO.js"
     ]
   },
-  "_AssignmentWorkspacePage-CEZTfPCJ.css": {
-    "file": "assets/AssignmentWorkspacePage-CEZTfPCJ.css",
-    "src": "_AssignmentWorkspacePage-CEZTfPCJ.css"
-  },
-  "_AssignmentWorkspacePage-DxKGOPyu.js": {
-    "file": "assets/AssignmentWorkspacePage-DxKGOPyu.js",
+  "_AssignmentWorkspacePage-BwMUf0WT.js": {
+    "file": "assets/AssignmentWorkspacePage-BwMUf0WT.js",
     "name": "AssignmentWorkspacePage",
     "imports": [
       "_IconBase.es-BQZswDFO.js",
       "_useMutation-x33LSI-q.js",
       "_FileImage.es-BQAaScog.js",
-      "_QueryState-CXQmS-ys.js",
+      "_QueryState-CTfE08_y.js",
       "_ArrowsClockwise.es-C8emNd7O.js",
       "_DownloadSimple.es-DvtV3IhM.js",
       "_PencilSimple.es-DMAAsanm.js",
       "_Plus.es-BtNJ7BWw.js",
       "_Trash.es-D2JKksqA.js",
       "resources/js/app.tsx",
-      "_PageHeader-Cp6Au0mo.js",
+      "_PageHeader-B2vWhdCm.js",
       "_api-DV4xbgfM.js",
       "_FileTypeIcon-WTSsxOpp.js"
     ],
     "css": [
       "assets/AssignmentWorkspacePage-CEZTfPCJ.css"
     ]
+  },
+  "_AssignmentWorkspacePage-CEZTfPCJ.css": {
+    "file": "assets/AssignmentWorkspacePage-CEZTfPCJ.css",
+    "src": "_AssignmentWorkspacePage-CEZTfPCJ.css"
   },
   "_CaretUp.es-0Nwkv6v4.js": {
     "file": "assets/CaretUp.es-0Nwkv6v4.js",
@@ -74,13 +74,13 @@
       "_IconBase.es-BQZswDFO.js"
     ]
   },
-  "_DataTable-DXpREvDD.js": {
-    "file": "assets/DataTable-DXpREvDD.js",
+  "_DataTable-Bi6Gm9kd.js": {
+    "file": "assets/DataTable-Bi6Gm9kd.js",
     "name": "DataTable",
     "imports": [
       "_IconBase.es-BQZswDFO.js",
-      "_QueryState-CXQmS-ys.js",
-      "_Pagination-BhZ4YpS3.js",
+      "_QueryState-CTfE08_y.js",
+      "_Pagination-DP-o8hUJ.js",
       "_CaretUp.es-0Nwkv6v4.js",
       "resources/js/app.tsx",
       "_excel-DEJ8BCPu.js",
@@ -147,16 +147,16 @@
       "_IconBase.es-BQZswDFO.js"
     ]
   },
-  "_PageHeader-Cp6Au0mo.js": {
-    "file": "assets/PageHeader-Cp6Au0mo.js",
+  "_PageHeader-B2vWhdCm.js": {
+    "file": "assets/PageHeader-B2vWhdCm.js",
     "name": "PageHeader",
     "imports": [
       "_IconBase.es-BQZswDFO.js",
       "resources/js/app.tsx"
     ]
   },
-  "_Pagination-BhZ4YpS3.js": {
-    "file": "assets/Pagination-BhZ4YpS3.js",
+  "_Pagination-DP-o8hUJ.js": {
+    "file": "assets/Pagination-DP-o8hUJ.js",
     "name": "Pagination",
     "imports": [
       "_IconBase.es-BQZswDFO.js",
@@ -205,8 +205,8 @@
       "_IconBase.es-BQZswDFO.js"
     ]
   },
-  "_QueryState-CXQmS-ys.js": {
-    "file": "assets/QueryState-CXQmS-ys.js",
+  "_QueryState-CTfE08_y.js": {
+    "file": "assets/QueryState-CTfE08_y.js",
     "name": "QueryState",
     "imports": [
       "_IconBase.es-BQZswDFO.js",
@@ -234,13 +234,13 @@
       "_IconBase.es-BQZswDFO.js"
     ]
   },
-  "_StudentSubjectsDialog-tBHNNRf0.js": {
-    "file": "assets/StudentSubjectsDialog-tBHNNRf0.js",
+  "_StudentSubjectsDialog-pM09bwvW.js": {
+    "file": "assets/StudentSubjectsDialog-pM09bwvW.js",
     "name": "StudentSubjectsDialog",
     "imports": [
       "_IconBase.es-BQZswDFO.js",
       "_preload-helper-HclGiUj8.js",
-      "_QueryState-CXQmS-ys.js",
+      "_QueryState-CTfE08_y.js",
       "_ArrowsClockwise.es-C8emNd7O.js",
       "resources/js/app.tsx",
       "_StatusBadge-BDxKtXc7.js",
@@ -525,7 +525,7 @@
     "src": "node_modules/pdfjs-dist/build/pdf.worker.min.mjs"
   },
   "resources/css/app.css": {
-    "file": "assets/app-CRDGaCva.css",
+    "file": "assets/app-JsiVKYQ6.css",
     "name": "app",
     "names": [
       "app.css"
@@ -584,7 +584,7 @@
     ]
   },
   "resources/js/app.tsx": {
-    "file": "assets/app-BFExlRNs.js",
+    "file": "assets/app-oZkp9CO0.js",
     "name": "app",
     "src": "resources/js/app.tsx",
     "isEntry": true,
@@ -621,14 +621,14 @@
     ]
   },
   "resources/js/features/admin/AnnouncementsPage.tsx": {
-    "file": "assets/AnnouncementsPage-CACkAHLd.js",
+    "file": "assets/AnnouncementsPage-Ci69hhwT.js",
     "name": "AnnouncementsPage",
     "src": "resources/js/features/admin/AnnouncementsPage.tsx",
     "isDynamicEntry": true,
     "imports": [
       "_IconBase.es-BQZswDFO.js",
       "_useMutation-x33LSI-q.js",
-      "_QueryState-CXQmS-ys.js",
+      "_QueryState-CTfE08_y.js",
       "_FloppyDisk.es-BeKV0XP0.js",
       "_Image.es-CsrRK7bo.js",
       "_PencilSimple.es-DMAAsanm.js",
@@ -636,14 +636,14 @@
       "_Trash.es-D2JKksqA.js",
       "_api-BOxkD7sS.js",
       "resources/js/app.tsx",
-      "_PageHeader-Cp6Au0mo.js",
+      "_PageHeader-B2vWhdCm.js",
       "_Panel-BrTuDmJT.js",
       "_StatusBadge-BDxKtXc7.js",
       "_api-DV4xbgfM.js"
     ]
   },
   "resources/js/features/admin/NavigationPage.tsx": {
-    "file": "assets/NavigationPage-C9061HbP.js",
+    "file": "assets/NavigationPage-B1KvEnLi.js",
     "name": "NavigationPage",
     "src": "resources/js/features/admin/NavigationPage.tsx",
     "isDynamicEntry": true,
@@ -659,14 +659,14 @@
     ]
   },
   "resources/js/features/admin/PublicRelationsPage.tsx": {
-    "file": "assets/PublicRelationsPage-C5nJKokT.js",
+    "file": "assets/PublicRelationsPage-CHz3Vkhs.js",
     "name": "PublicRelationsPage",
     "src": "resources/js/features/admin/PublicRelationsPage.tsx",
     "isDynamicEntry": true,
     "imports": [
       "_IconBase.es-BQZswDFO.js",
       "_useMutation-x33LSI-q.js",
-      "_QueryState-CXQmS-ys.js",
+      "_QueryState-CTfE08_y.js",
       "_FloppyDisk.es-BeKV0XP0.js",
       "_Image.es-CsrRK7bo.js",
       "_PencilSimple.es-DMAAsanm.js",
@@ -674,14 +674,14 @@
       "_Trash.es-D2JKksqA.js",
       "_api-BOxkD7sS.js",
       "resources/js/app.tsx",
-      "_PageHeader-Cp6Au0mo.js",
+      "_PageHeader-B2vWhdCm.js",
       "_Panel-BrTuDmJT.js",
       "_StatusBadge-BDxKtXc7.js",
       "_api-DV4xbgfM.js"
     ]
   },
   "resources/js/features/admin/StudentMenuPage.tsx": {
-    "file": "assets/StudentMenuPage-Bt1nw8s0.js",
+    "file": "assets/StudentMenuPage-7yyrAqjA.js",
     "name": "StudentMenuPage",
     "src": "resources/js/features/admin/StudentMenuPage.tsx",
     "isDynamicEntry": true,
@@ -699,16 +699,16 @@
     ]
   },
   "resources/js/features/admin/index.tsx": {
-    "file": "assets/admin-CLBnIhia.js",
+    "file": "assets/admin-DNQp4USH.js",
     "name": "admin",
     "src": "resources/js/features/admin/index.tsx",
     "isDynamicEntry": true,
     "imports": [
       "_IconBase.es-BQZswDFO.js",
       "_useMutation-x33LSI-q.js",
-      "_DataTable-DXpREvDD.js",
+      "_DataTable-Bi6Gm9kd.js",
       "_Archive.es-BU_wvY2g.js",
-      "_QueryState-CXQmS-ys.js",
+      "_QueryState-CTfE08_y.js",
       "_DownloadSimple.es-DvtV3IhM.js",
       "_FloppyDisk.es-BeKV0XP0.js",
       "_ImageSquare.es-BX87xqky.js",
@@ -718,22 +718,22 @@
       "_Trash.es-D2JKksqA.js",
       "_Warning.es-BuXMUJS4.js",
       "resources/js/app.tsx",
-      "_PageHeader-Cp6Au0mo.js",
+      "_PageHeader-B2vWhdCm.js",
       "_Panel-BrTuDmJT.js",
       "_StatusBadge-BDxKtXc7.js",
       "_api-DV4xbgfM.js"
     ]
   },
   "resources/js/features/learning/CourseRegistrationPage.tsx": {
-    "file": "assets/CourseRegistrationPage-Bf2j4df7.js",
+    "file": "assets/CourseRegistrationPage-B0rO0ecv.js",
     "name": "CourseRegistrationPage",
     "src": "resources/js/features/learning/CourseRegistrationPage.tsx",
     "isDynamicEntry": true,
     "imports": [
       "_IconBase.es-BQZswDFO.js",
       "_useMutation-x33LSI-q.js",
-      "_DataTable-DXpREvDD.js",
-      "_QueryState-CXQmS-ys.js",
+      "_DataTable-Bi6Gm9kd.js",
+      "_QueryState-CTfE08_y.js",
       "_Check.es-D81tvsZm.js",
       "_FloppyDisk.es-BeKV0XP0.js",
       "_FunnelSimpleX.es-CPuc3RV2.js",
@@ -742,7 +742,7 @@
       "_Trash.es-D2JKksqA.js",
       "_Warning.es-BuXMUJS4.js",
       "resources/js/app.tsx",
-      "_PageHeader-Cp6Au0mo.js",
+      "_PageHeader-B2vWhdCm.js",
       "_Panel-BrTuDmJT.js",
       "_StatusBadge-BDxKtXc7.js",
       "_api-DV4xbgfM.js",
@@ -752,19 +752,19 @@
     ]
   },
   "resources/js/features/learning/ExamAttendanceCheckPage.tsx": {
-    "file": "assets/ExamAttendanceCheckPage-BYApwKth.js",
+    "file": "assets/ExamAttendanceCheckPage-DnIAG3Om.js",
     "name": "ExamAttendanceCheckPage",
     "src": "resources/js/features/learning/ExamAttendanceCheckPage.tsx",
     "isDynamicEntry": true,
     "imports": [
       "_IconBase.es-BQZswDFO.js",
       "_useMutation-x33LSI-q.js",
-      "_DataTable-DXpREvDD.js",
-      "_QueryState-CXQmS-ys.js",
+      "_DataTable-Bi6Gm9kd.js",
+      "_QueryState-CTfE08_y.js",
       "_FloppyDisk.es-BeKV0XP0.js",
       "_Prohibit.es-ImdNCeeX.js",
       "resources/js/app.tsx",
-      "_PageHeader-Cp6Au0mo.js",
+      "_PageHeader-B2vWhdCm.js",
       "_Panel-BrTuDmJT.js",
       "_StatusBadge-BDxKtXc7.js",
       "_api-DV4xbgfM.js",
@@ -772,7 +772,7 @@
     ]
   },
   "resources/js/features/learning/LessonPlansPage.tsx": {
-    "file": "assets/LessonPlansPage-eXZTVwvX.js",
+    "file": "assets/LessonPlansPage-MF5klcPD.js",
     "name": "LessonPlansPage",
     "src": "resources/js/features/learning/LessonPlansPage.tsx",
     "isDynamicEntry": true,
@@ -781,7 +781,7 @@
       "_useMutation-x33LSI-q.js",
       "_FileImage.es-BQAaScog.js",
       "_preload-helper-HclGiUj8.js",
-      "_QueryState-CXQmS-ys.js",
+      "_QueryState-CTfE08_y.js",
       "_DownloadSimple.es-DvtV3IhM.js",
       "_PencilSimple.es-DMAAsanm.js",
       "_Plus.es-BtNJ7BWw.js",
@@ -798,7 +798,7 @@
     ]
   },
   "resources/js/features/learning/OnlineClassroomPage.tsx": {
-    "file": "assets/OnlineClassroomPage-CK2xNTDQ.js",
+    "file": "assets/OnlineClassroomPage-DOY_THD2.js",
     "name": "OnlineClassroomPage",
     "src": "resources/js/features/learning/OnlineClassroomPage.tsx",
     "isDynamicEntry": true,
@@ -808,10 +808,10 @@
       "_FileImage.es-BQAaScog.js",
       "_preload-helper-HclGiUj8.js",
       "_Archive.es-BU_wvY2g.js",
-      "_QueryState-CXQmS-ys.js",
+      "_QueryState-CTfE08_y.js",
       "_ArrowUp.es-DlQMy8yf.js",
       "_CaretUp.es-0Nwkv6v4.js",
-      "_AssignmentWorkspacePage-DxKGOPyu.js",
+      "_AssignmentWorkspacePage-BwMUf0WT.js",
       "_DownloadSimple.es-DvtV3IhM.js",
       "_Play.es-BCEe1AYi.js",
       "_PencilSimple.es-DMAAsanm.js",
@@ -840,7 +840,7 @@
     ]
   },
   "resources/js/features/learning/index.tsx": {
-    "file": "assets/learning-zOfBCxXk.js",
+    "file": "assets/learning-RS7hEHJo.js",
     "name": "learning",
     "src": "resources/js/features/learning/index.tsx",
     "isDynamicEntry": true,
@@ -848,13 +848,13 @@
       "_IconBase.es-BQZswDFO.js",
       "_useMutation-x33LSI-q.js",
       "_FileImage.es-BQAaScog.js",
-      "_DataTable-DXpREvDD.js",
-      "_QueryState-CXQmS-ys.js",
+      "_DataTable-Bi6Gm9kd.js",
+      "_QueryState-CTfE08_y.js",
       "_ArrowUp.es-DlQMy8yf.js",
       "_ArrowsClockwise.es-C8emNd7O.js",
       "_ArrowsLeftRight.es-M70vicxh.js",
-      "_Pagination-BhZ4YpS3.js",
-      "_AssignmentWorkspacePage-DxKGOPyu.js",
+      "_Pagination-DP-o8hUJ.js",
+      "_AssignmentWorkspacePage-BwMUf0WT.js",
       "_DownloadSimple.es-DvtV3IhM.js",
       "_FunnelSimpleX.es-CPuc3RV2.js",
       "_ImageSquare.es-BX87xqky.js",
@@ -863,7 +863,7 @@
       "_Trash.es-D2JKksqA.js",
       "_api-BOxkD7sS.js",
       "resources/js/app.tsx",
-      "_PageHeader-Cp6Au0mo.js",
+      "_PageHeader-B2vWhdCm.js",
       "_Panel-BrTuDmJT.js",
       "_StatusBadge-BDxKtXc7.js",
       "_api-DV4xbgfM.js",
@@ -885,15 +885,15 @@
     ]
   },
   "resources/js/features/nnet/index.ts": {
-    "file": "assets/nnet-zIHekXtI.js",
+    "file": "assets/nnet-CPe5EWDb.js",
     "name": "nnet",
     "src": "resources/js/features/nnet/index.ts",
     "isDynamicEntry": true,
     "imports": [
       "_IconBase.es-BQZswDFO.js",
-      "_QueryState-CXQmS-ys.js",
+      "_QueryState-CTfE08_y.js",
       "_ArrowsClockwise.es-C8emNd7O.js",
-      "_Pagination-BhZ4YpS3.js",
+      "_Pagination-DP-o8hUJ.js",
       "_FunnelSimple.es-DbgYLfUY.js",
       "_Printer.es-DigcqYAL.js",
       "_PencilSimple.es-DMAAsanm.js",
@@ -903,7 +903,7 @@
       "_api-BOxkD7sS.js",
       "resources/js/app.tsx",
       "_sweetalert2.esm-DAamYn2-.js",
-      "_PageHeader-Cp6Au0mo.js",
+      "_PageHeader-B2vWhdCm.js",
       "_Panel-BrTuDmJT.js",
       "_StatusBadge-BDxKtXc7.js",
       "_api-DV4xbgfM.js",
@@ -914,49 +914,49 @@
     ]
   },
   "resources/js/features/publicRelations/PublicRelationsPage.tsx": {
-    "file": "assets/PublicRelationsPage-BefSb1EO.js",
+    "file": "assets/PublicRelationsPage-KpQmSJyi.js",
     "name": "PublicRelationsPage",
     "src": "resources/js/features/publicRelations/PublicRelationsPage.tsx",
     "isDynamicEntry": true,
     "imports": [
       "_IconBase.es-BQZswDFO.js",
-      "_QueryState-CXQmS-ys.js",
+      "_QueryState-CTfE08_y.js",
       "_Image.es-CsrRK7bo.js",
       "_api-BOxkD7sS.js",
       "resources/js/app.tsx",
-      "_PageHeader-Cp6Au0mo.js"
+      "_PageHeader-B2vWhdCm.js"
     ]
   },
   "resources/js/features/reports/ExamEligibleStudentsPage.tsx": {
-    "file": "assets/ExamEligibleStudentsPage-Cf3xyM3C.js",
+    "file": "assets/ExamEligibleStudentsPage-CHiFPpd0.js",
     "name": "ExamEligibleStudentsPage",
     "src": "resources/js/features/reports/ExamEligibleStudentsPage.tsx",
     "isDynamicEntry": true,
     "imports": [
       "_IconBase.es-BQZswDFO.js",
-      "_DataTable-DXpREvDD.js",
-      "_QueryState-CXQmS-ys.js",
+      "_DataTable-Bi6Gm9kd.js",
+      "_QueryState-CTfE08_y.js",
       "_FunnelSimple.es-DbgYLfUY.js",
       "_Prohibit.es-ImdNCeeX.js",
       "resources/js/app.tsx",
-      "_PageHeader-Cp6Au0mo.js",
+      "_PageHeader-B2vWhdCm.js",
       "_Panel-BrTuDmJT.js",
       "_api-DV4xbgfM.js",
       "_StatGrid-C0PNCvUe.js"
     ]
   },
   "resources/js/features/reports/MoralReportPage.tsx": {
-    "file": "assets/MoralReportPage-XljaSi0I.js",
+    "file": "assets/MoralReportPage-BQKYkxJ1.js",
     "name": "MoralReportPage",
     "src": "resources/js/features/reports/MoralReportPage.tsx",
     "isDynamicEntry": true,
     "imports": [
       "_IconBase.es-BQZswDFO.js",
       "_preload-helper-HclGiUj8.js",
-      "_QueryState-CXQmS-ys.js",
+      "_QueryState-CTfE08_y.js",
       "_api-BOxkD7sS.js",
       "resources/js/app.tsx",
-      "_PageHeader-Cp6Au0mo.js",
+      "_PageHeader-B2vWhdCm.js",
       "_FileTypeIcon-WTSsxOpp.js",
       "_registrationStatisticsExport-C3HJ9xGO.js"
     ],
@@ -965,32 +965,32 @@
     ]
   },
   "resources/js/features/reports/RegistrationStatisticsPage.tsx": {
-    "file": "assets/RegistrationStatisticsPage-BOEMuBhq.js",
+    "file": "assets/RegistrationStatisticsPage-C7oV4iND.js",
     "name": "RegistrationStatisticsPage",
     "src": "resources/js/features/reports/RegistrationStatisticsPage.tsx",
     "isDynamicEntry": true,
     "imports": [
       "_IconBase.es-BQZswDFO.js",
-      "_DataTable-DXpREvDD.js",
+      "_DataTable-Bi6Gm9kd.js",
       "_preload-helper-HclGiUj8.js",
-      "_QueryState-CXQmS-ys.js",
+      "_QueryState-CTfE08_y.js",
       "_FunnelSimple.es-DbgYLfUY.js",
       "resources/js/app.tsx",
-      "_PageHeader-Cp6Au0mo.js",
+      "_PageHeader-B2vWhdCm.js",
       "_Panel-BrTuDmJT.js",
       "_api-DV4xbgfM.js",
       "_FileTypeIcon-WTSsxOpp.js",
       "_StatGrid-C0PNCvUe.js",
       "_filterOptions-G6x7dCET.js",
       "_registrationStatisticsExport-C3HJ9xGO.js",
-      "_StudentSubjectsDialog-tBHNNRf0.js"
+      "_StudentSubjectsDialog-pM09bwvW.js"
     ],
     "dynamicImports": [
       "_excel-DEJ8BCPu.js"
     ]
   },
   "resources/js/features/reports/StatisticsOverviewPage.tsx": {
-    "file": "assets/StatisticsOverviewPage-COSyFiq3.js",
+    "file": "assets/StatisticsOverviewPage-BAkgzYX1.js",
     "name": "StatisticsOverviewPage",
     "src": "resources/js/features/reports/StatisticsOverviewPage.tsx",
     "isDynamicEntry": true,
@@ -998,35 +998,35 @@
       "_IconBase.es-BQZswDFO.js",
       "_useMutation-x33LSI-q.js",
       "_preload-helper-HclGiUj8.js",
-      "_QueryState-CXQmS-ys.js",
+      "_QueryState-CTfE08_y.js",
       "_Play.es-BCEe1AYi.js",
       "_FloppyDisk.es-BeKV0XP0.js",
       "_Printer.es-DigcqYAL.js",
       "_Trash.es-D2JKksqA.js",
       "_api-BOxkD7sS.js",
       "resources/js/app.tsx",
-      "_PageHeader-Cp6Au0mo.js",
+      "_PageHeader-B2vWhdCm.js",
       "_api-DV4xbgfM.js",
       "_FileTypeIcon-WTSsxOpp.js",
       "_registrationStatisticsExport-C3HJ9xGO.js",
-      "_StudentSubjectsDialog-tBHNNRf0.js"
+      "_StudentSubjectsDialog-pM09bwvW.js"
     ],
     "dynamicImports": [
       "_excel-DEJ8BCPu.js"
     ]
   },
   "resources/js/features/reports/index.tsx": {
-    "file": "assets/reports-BdQPJ05K.js",
+    "file": "assets/reports-BRgCC2X3.js",
     "name": "reports",
     "src": "resources/js/features/reports/index.tsx",
     "isDynamicEntry": true,
     "imports": [
       "_IconBase.es-BQZswDFO.js",
-      "_DataTable-DXpREvDD.js",
-      "_QueryState-CXQmS-ys.js",
+      "_DataTable-Bi6Gm9kd.js",
+      "_QueryState-CTfE08_y.js",
       "_ArrowsLeftRight.es-M70vicxh.js",
       "resources/js/app.tsx",
-      "_PageHeader-Cp6Au0mo.js",
+      "_PageHeader-B2vWhdCm.js",
       "_Panel-BrTuDmJT.js",
       "_StatusBadge-BDxKtXc7.js",
       "_api-DV4xbgfM.js",
@@ -1036,14 +1036,14 @@
     ]
   },
   "resources/js/features/settings/index.tsx": {
-    "file": "assets/settings-DWgNYV76.js",
+    "file": "assets/settings-DIOdqzra.js",
     "name": "settings",
     "src": "resources/js/features/settings/index.tsx",
     "isDynamicEntry": true,
     "imports": [
       "_IconBase.es-BQZswDFO.js",
       "_useMutation-x33LSI-q.js",
-      "_QueryState-CXQmS-ys.js",
+      "_QueryState-CTfE08_y.js",
       "_ArrowCounterClockwise.es-CWIPGgGe.js",
       "_Check.es-D81tvsZm.js",
       "_Image.es-CsrRK7bo.js",
@@ -1051,26 +1051,26 @@
       "_Trash.es-D2JKksqA.js",
       "_api-BOxkD7sS.js",
       "resources/js/app.tsx",
-      "_PageHeader-Cp6Au0mo.js",
+      "_PageHeader-B2vWhdCm.js",
       "_Panel-BrTuDmJT.js",
       "_StatusBadge-BDxKtXc7.js",
       "_api-DV4xbgfM.js"
     ]
   },
   "resources/js/features/students/index.tsx": {
-    "file": "assets/students-DAjXygwn.js",
+    "file": "assets/students-B5ZeK23Z.js",
     "name": "students",
     "src": "resources/js/features/students/index.tsx",
     "isDynamicEntry": true,
     "imports": [
       "_IconBase.es-BQZswDFO.js",
-      "_DataTable-DXpREvDD.js",
-      "_QueryState-CXQmS-ys.js",
-      "_Pagination-BhZ4YpS3.js",
+      "_DataTable-Bi6Gm9kd.js",
+      "_QueryState-CTfE08_y.js",
+      "_Pagination-DP-o8hUJ.js",
       "_PencilSimple.es-DMAAsanm.js",
       "_api-BOxkD7sS.js",
       "resources/js/app.tsx",
-      "_PageHeader-Cp6Au0mo.js",
+      "_PageHeader-B2vWhdCm.js",
       "_Panel-BrTuDmJT.js",
       "_StatusBadge-BDxKtXc7.js",
       "_api-DV4xbgfM.js",

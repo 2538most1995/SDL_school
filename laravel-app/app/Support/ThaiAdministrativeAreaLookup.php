@@ -42,6 +42,39 @@ final class ThaiAdministrativeAreaLookup
         return null;
     }
 
+    /** Resolve an amphoe/district + province pair from a 4-digit district prefix. */
+    public function districtForCode(?string $code): ?array
+    {
+        $code = trim((string) $code);
+        if (preg_match('/^\d{4}$/', $code) !== 1) {
+            return null;
+        }
+        foreach ($this->areas() as $areaCode => $area) {
+            if (str_starts_with((string) $areaCode, $code) && $area['district'] !== '' && $area['province'] !== '') {
+                return ['district' => $area['district'], 'province' => $area['province']];
+            }
+        }
+
+        return null;
+    }
+
+    /** Resolve a unique province name matching a Thai district name. */
+    public function provinceForDistrict(?string $district): ?string
+    {
+        $districtName = $this->normalizeDistrictName($district);
+        if ($districtName === '') {
+            return null;
+        }
+        $provinces = [];
+        foreach ($this->areas() as $area) {
+            if ($this->normalizeDistrictName($area['district']) === $districtName && $area['province'] !== '') {
+                $provinces[$area['province']] = true;
+            }
+        }
+
+        return count($provinces) === 1 ? array_key_first($provinces) : null;
+    }
+
     /** @return list<string> */
     public function subdistrictsForDistrict(?string $district): array
     {

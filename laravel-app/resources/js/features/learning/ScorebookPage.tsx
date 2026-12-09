@@ -28,6 +28,7 @@ import { downloadExcel } from '../../lib/excel';
 import { retainSelectedFilterOption } from '../../lib/filterOptions';
 import { getFeatureDataWithDemo, sendFeatureData } from '../api';
 import { FinalExamAverages } from './FinalExamAverages';
+import { Ksn4PrintAction } from './Ksn4PrintAction';
 import {
     canEnterImportedScore,
     ImportedScoreAutosave,
@@ -520,6 +521,14 @@ function ImportedScoresPage() {
                     {data && entryUnavailableReason && <span className="score-entry-unavailable">{data.can_bulk_edit ? 'ไม่มีรายการให้กรอก' : 'ยังไม่เปิดให้กรอก'}</span>}
                 </div>}
                 {!entryActive && <>
+                <Ksn4PrintAction
+                    initialTerm={term === 'all' ? '' : term || data?.selected_term || ''}
+                    initialTerms={data?.terms ?? []}
+                    initialLevel={level}
+                    initialGroup={group}
+                    initialSubjectCode={subjectCode}
+                    disabled={importedScores.isFetching}
+                />
                 <FinalExamAverages
                     initialTerm={term === 'all' ? '' : term || data?.selected_term || ''}
                     initialTerms={data?.terms ?? []}

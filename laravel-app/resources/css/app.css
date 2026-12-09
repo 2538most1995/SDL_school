@@ -3581,7 +3581,107 @@ textarea {
     .final-averages-sort-btn,
     .final-averages-sort-icon .sort-up,
     .final-averages-sort-icon .sort-down,
-    .final-averages-filter-chip {
+    .final-averages-filter-chip,
+    .ksn4-mode-card {
         transition: none;
     }
+}
+
+/* กศน.4 PDF print modal */
+.ksn4-dialog .MuiDialogTitle-root {
+    color: var(--ui-text);
+    font-weight: 800;
+}
+.ksn4-subtitle,
+.ksn4-mode-desc,
+.ksn4-muted,
+.ksn4-summary-meta {
+    color: var(--ui-text-muted);
+}
+.ksn4-fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.ksn4-legend {
+    margin-bottom: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--ui-text);
+}
+.ksn4-mode-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    min-height: 54px;
+    padding: 0.75rem 0.9rem;
+    border: 1.5px solid var(--ui-border);
+    border-radius: 12px;
+    background: var(--ui-surface);
+    color: var(--ui-text);
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease;
+}
+.ksn4-mode-card:hover {
+    border-color: var(--ui-accent-500, #0d9488);
+}
+.ksn4-mode-card.is-selected {
+    border-color: var(--ui-accent-700, #0f766e);
+    background: color-mix(in srgb, var(--ui-accent-600, #0d9488) 8%, var(--ui-surface));
+}
+.ksn4-mode-card:has(:focus-visible) {
+    outline: 2px solid var(--ui-accent-600, #0d9488);
+    outline-offset: 2px;
+}
+.ksn4-radio,
+.ksn4-checkbox {
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    flex-shrink: 0;
+    accent-color: var(--ui-accent-700, #0f766e);
+}
+.ksn4-checkbox-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    color: var(--ui-text);
+}
+.ksn4-summary-box {
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--ui-border);
+    border-radius: 12px;
+    background: var(--ui-surface-muted);
+    color: var(--ui-text);
+}
+.ksn4-subject-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 0.45rem;
+    max-height: 168px;
+    overflow-y: auto;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.ksn4-subject-chip {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    padding: 0.35rem 0.55rem;
+    border: 1px solid var(--ui-border);
+    border-radius: 8px;
+    background: var(--ui-surface);
+    font-size: 0.78rem;
+}
+.ksn4-subject-count {
+    margin-inline-start: auto;
+    white-space: nowrap;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--ui-accent-700, #0f766e);
+}
+[data-ui-mode='dark'] .ksn4-subject-count {
+    color: var(--ui-accent-200, #99f6e4);
 }
