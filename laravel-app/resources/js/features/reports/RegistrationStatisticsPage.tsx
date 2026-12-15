@@ -237,7 +237,7 @@ function RegistrationStudentListDialog({
                             group: row.original.student.group.name || row.original.student.group.code || '',
                         })}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-bold text-brand-800 transition hover:border-brand-400 hover:bg-brand-100 active:scale-95"
-                        title={`ดูรายวิชาที่ลงทะเบียนของ ${row.original.student.full_name}`}
+                        title={`ดูรายวิชา ผลการเรียน หน่วยกิต และ กพช. ของ ${row.original.student.full_name}`}
                     >
                         <Books size={14} weight="bold" />
                         ดูรายวิชา

@@ -10,6 +10,7 @@ use App\Domain\Students\Models\Student;
 use App\Domain\Students\Repositories\FinalExamScoreRepository;
 use App\Domain\Students\Repositories\StudentRepository;
 use App\Domain\Students\Support\AcademicTerm;
+use App\Domain\Students\Support\CurriculumCatalog;
 use App\Domain\Students\Support\ImportedFinalExam;
 use App\Domain\Students\Support\ImportedScoreCalculationAudit;
 use App\Domain\Students\Support\RegistrationType;
@@ -440,9 +441,22 @@ final readonly class StudentAcademicService
         ];
     }
 
-    /** @return array{student: Student, items: list<RegisteredSubject>, summary: array<string, mixed>}|null */
-    public function subjects(User $viewer, string $code, ?string $term = null, mixed $level = null, ?RegistrationType $registrationType = null): ?array
-    {
+    /**
+     * @return array{
+     *     student: Student,
+     *     items: list<RegisteredSubject>,
+     *     summary: array<string, mixed>,
+     *     kpch?: array{items: list<KpchActivity>, summary: array<string, mixed>}
+     * }|null
+     */
+    public function subjects(
+        User $viewer,
+        string $code,
+        ?string $term = null,
+        mixed $level = null,
+        ?RegistrationType $registrationType = null,
+        bool $includeKpch = false,
+    ): ?array {
         $student = $registrationType === null
             ? $this->directory->findAccessible($viewer, $code, $level)
             : $this->directory->findForDirectory($viewer, $code, $level, $term);
@@ -457,15 +471,172 @@ final readonly class StudentAcademicService
                 && ($registrationType?->matches($subject->transferred) ?? true),
         ));
 
-        return [
+        $result = [
             'student' => $student,
             'items' => $items,
-            'summary' => [
-                'subject_count' => count($items),
-                'total_credits' => array_sum(array_map(static fn (RegisteredSubject $subject): float => $subject->credits, $items)),
-                'transferred_subjects' => count(array_filter($items, static fn (RegisteredSubject $subject): bool => $subject->transferred)),
-                'passed_subjects' => count(array_filter($items, static fn (RegisteredSubject $subject): bool => $subject->registrationStatus === 'passed')),
-            ],
+            'summary' => $this->summarizeSubjects($student, $items),
+        ];
+
+        if ($includeKpch) {
+            $kpchItems = $this->repository->kpchFor($student);
+            usort($kpchItems, static function (KpchActivity $left, KpchActivity $right): int {
+                $leftTerm = AcademicTerm::normalize($left->term);
+                $rightTerm = AcademicTerm::normalize($right->term);
+
+                return $leftTerm !== null && $rightTerm !== null
+                    ? AcademicTerm::compare($rightTerm, $leftTerm)
+                    : strcmp($right->term, $left->term);
+            });
+            $activityHours = round(array_sum(array_map(static fn (KpchActivity $activity): float => $activity->hours, $kpchItems)), 1);
+            $totalKpchHours = $kpchItems !== [] ? $activityHours : round($student->kpchHours, 1);
+
+            $result['kpch'] = [
+                'items' => $kpchItems,
+                'summary' => [
+                    'total_hours' => $totalKpchHours,
+                    'target_hours' => 200,
+                    'progress_percent' => round(min(100, ($totalKpchHours / 200) * 100), 1),
+                    'remaining_hours' => max(0, round(200 - $totalKpchHours, 1)),
+                    'activity_count' => count($kpchItems),
+                    'is_complete' => $totalKpchHours >= 200,
+                ],
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Summarize registered and graded subjects, splitting earned and pending
+     * credits by compulsory vs elective without double-counting repeated codes.
+     *
+     * @param  list<RegisteredSubject>  $items
+     * @return array<string, mixed>
+     */
+    private function summarizeSubjects(Student $student, array $items): array
+    {
+        $requirements = CurriculumCatalog::creditRequirements($student->level);
+        $requiredCredits = $requirements['total'] > 0 ? $requirements['total'] : round($student->creditsRequired, 2);
+        $compulsoryRequired = $requirements['compulsory'] > 0 ? $requirements['compulsory'] : round($student->compulsoryCreditsRequired, 2);
+        $electiveRequired = $requirements['elective'] > 0 ? $requirements['elective'] : round($student->electiveCreditsRequired, 2);
+
+        $totalCredits = 0.0;
+        $weightedPoints = 0.0;
+        $gradedCredits = 0.0;
+        $transferredSubjects = 0;
+        $gradedSubjects = 0;
+        $pendingSubjects = 0;
+        $failedSubjects = 0;
+        $earnedByCode = [];
+        $pendingCandidates = [];
+
+        foreach ($items as $index => $subject) {
+            $credits = max(0.0, $subject->credits);
+            $totalCredits += $credits;
+            if ($subject->transferred) {
+                $transferredSubjects++;
+            }
+
+            $rawGrade = $subject->grade !== null ? trim($subject->grade) : '';
+            $hasGradeValue = $rawGrade !== '' && $rawGrade !== '-';
+            $numeric = ($hasGradeValue && is_numeric($rawGrade)) ? (float) $rawGrade : null;
+            $isPassed = $subject->transferred
+                || $subject->registrationStatus === 'transferred'
+                || $subject->registrationStatus === 'passed'
+                || ($numeric !== null && $numeric >= 1.0)
+                || in_array($rawGrade, ['ผ', 'ผ่าน'], true);
+            $isGraded = $hasGradeValue || $subject->transferred || $subject->registrationStatus === 'transferred';
+            $isPending = ! $isGraded;
+            $isFailed = $isGraded && ! $isPassed;
+
+            if ($isGraded) {
+                $gradedSubjects++;
+            } else {
+                $pendingSubjects++;
+            }
+            if ($isFailed) {
+                $failedSubjects++;
+            }
+
+            $normalizedCode = mb_strtoupper(trim($subject->code));
+            $haystack = $normalizedCode.' '.mb_strtoupper(trim($subject->name));
+            $isExamSubject = str_contains($haystack, 'N-NET') || str_contains($haystack, 'E-EXAM');
+            if ($isExamSubject) {
+                continue;
+            }
+
+            if ($numeric !== null && $numeric >= 1.0) {
+                $weightedPoints += $numeric * $credits;
+                $gradedCredits += $credits;
+            }
+
+            $dedupeKey = $normalizedCode !== '' ? $normalizedCode : '#'.$index;
+            $type = $subject->type === 'compulsory' ? 'compulsory' : 'elective';
+
+            if ($isPassed) {
+                $earnedByCode[$dedupeKey] ??= ['type' => $type, 'credits' => $credits];
+            } elseif ($isPending) {
+                $pendingCandidates[] = ['key' => $dedupeKey, 'type' => $type, 'credits' => $credits];
+            }
+        }
+
+        $compulsoryEarned = 0.0;
+        $electiveEarned = 0.0;
+        $compulsoryPassedSubjects = 0;
+        $electivePassedSubjects = 0;
+        foreach ($earnedByCode as $entry) {
+            if ($entry['type'] === 'compulsory') {
+                $compulsoryEarned += $entry['credits'];
+                $compulsoryPassedSubjects++;
+            } else {
+                $electiveEarned += $entry['credits'];
+                $electivePassedSubjects++;
+            }
+        }
+
+        $pendingByCode = [];
+        foreach ($pendingCandidates as $candidate) {
+            if (! isset($earnedByCode[$candidate['key']])) {
+                $pendingByCode[$candidate['key']] ??= $candidate;
+            }
+        }
+
+        $compulsoryPending = 0.0;
+        $electivePending = 0.0;
+        foreach ($pendingByCode as $entry) {
+            if ($entry['type'] === 'compulsory') {
+                $compulsoryPending += $entry['credits'];
+            } else {
+                $electivePending += $entry['credits'];
+            }
+        }
+
+        $earnedCredits = round($compulsoryEarned + $electiveEarned, 2);
+        $pendingCredits = round($compulsoryPending + $electivePending, 2);
+
+        return [
+            'subject_count' => count($items),
+            'total_credits' => round($totalCredits, 2),
+            'transferred_subjects' => $transferredSubjects,
+            'passed_subjects' => count($earnedByCode),
+            'graded_subjects' => $gradedSubjects,
+            'pending_subjects' => $pendingSubjects,
+            'failed_subjects' => $failedSubjects,
+            'gpax' => $gradedCredits > 0 ? round($weightedPoints / $gradedCredits, 2) : null,
+            'earned_credits' => $earnedCredits,
+            'compulsory_earned_credits' => round($compulsoryEarned, 2),
+            'elective_earned_credits' => round($electiveEarned, 2),
+            'compulsory_passed_subjects' => $compulsoryPassedSubjects,
+            'elective_passed_subjects' => $electivePassedSubjects,
+            'pending_credits' => $pendingCredits,
+            'compulsory_pending_credits' => round($compulsoryPending, 2),
+            'elective_pending_credits' => round($electivePending, 2),
+            'required_credits' => round($requiredCredits, 2),
+            'compulsory_required_credits' => round($compulsoryRequired, 2),
+            'elective_required_credits' => round($electiveRequired, 2),
+            'remaining_credits' => max(0.0, round($requiredCredits - $earnedCredits, 2)),
+            'compulsory_remaining_credits' => max(0.0, round($compulsoryRequired - $compulsoryEarned, 2)),
+            'elective_remaining_credits' => max(0.0, round($electiveRequired - $electiveEarned, 2)),
         ];
     }
 

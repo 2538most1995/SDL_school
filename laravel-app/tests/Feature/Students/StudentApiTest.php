@@ -342,6 +342,107 @@ final class StudentApiTest extends TestCase
             ->assertUnprocessable();
     }
 
+    public function test_student_subjects_endpoint_returns_graded_credit_breakdown_and_kpch_summary(): void
+    {
+        Sanctum::actingAs($this->viewer('admin'));
+
+        $this->getJson('/api/v1/students/6650100001/subjects?level=1')
+            ->assertOk()
+            ->assertJsonPath('data.summary.subject_count', 6)
+            ->assertJsonPath('data.summary.graded_subjects', 5)
+            ->assertJsonPath('data.summary.pending_subjects', 1)
+            ->assertJsonPath('data.summary.passed_subjects', 5)
+            ->assertJsonPath('data.summary.failed_subjects', 0)
+            ->assertJsonPath('data.summary.earned_credits', 12)
+            ->assertJsonPath('data.summary.compulsory_earned_credits', 10)
+            ->assertJsonPath('data.summary.elective_earned_credits', 2)
+            ->assertJsonPath('data.summary.compulsory_passed_subjects', 4)
+            ->assertJsonPath('data.summary.elective_passed_subjects', 1)
+            ->assertJsonPath('data.summary.pending_credits', 2)
+            ->assertJsonPath('data.summary.compulsory_pending_credits', 0)
+            ->assertJsonPath('data.summary.elective_pending_credits', 2)
+            ->assertJsonPath('data.summary.required_credits', 48)
+            ->assertJsonPath('data.summary.compulsory_required_credits', 36)
+            ->assertJsonPath('data.summary.elective_required_credits', 12)
+            ->assertJsonPath('data.summary.compulsory_remaining_credits', 26)
+            ->assertJsonPath('data.summary.elective_remaining_credits', 10)
+            ->assertJsonPath('data.summary.gpax', 3.17)
+            ->assertJsonPath('data.kpch.summary.total_hours', 128)
+            ->assertJsonPath('data.kpch.summary.target_hours', 200)
+            ->assertJsonPath('data.kpch.summary.remaining_hours', 72)
+            ->assertJsonPath('data.kpch.summary.activity_count', 3)
+            ->assertJsonPath('data.kpch.summary.is_complete', false)
+            ->assertJsonCount(3, 'data.kpch.items')
+            ->assertJsonPath('data.kpch.items.0.term', '2/2568');
+
+        // Student with transferred subject (compulsory) and failed 'มส' subject (elective).
+        $this->getJson('/api/v1/students/6650200003/subjects?level=2')
+            ->assertOk()
+            ->assertJsonPath('data.summary.graded_subjects', 6)
+            ->assertJsonPath('data.summary.passed_subjects', 5)
+            ->assertJsonPath('data.summary.failed_subjects', 1)
+            ->assertJsonPath('data.summary.transferred_subjects', 1)
+            ->assertJsonPath('data.summary.earned_credits', 15)
+            ->assertJsonPath('data.summary.compulsory_earned_credits', 13)
+            ->assertJsonPath('data.summary.elective_earned_credits', 2)
+            ->assertJsonPath('data.summary.required_credits', 56)
+            ->assertJsonPath('data.summary.compulsory_required_credits', 40)
+            ->assertJsonPath('data.summary.elective_required_credits', 16)
+            ->assertJsonPath('data.kpch.summary.total_hours', 146)
+            ->assertJsonPath('data.kpch.summary.is_complete', false);
+
+        // Student who has already met the 200-hour KPCH threshold.
+        $this->getJson('/api/v1/students/6650200004/subjects?level=2')
+            ->assertOk()
+            ->assertJsonPath('data.kpch.summary.total_hours', 204)
+            ->assertJsonPath('data.kpch.summary.remaining_hours', 0)
+            ->assertJsonPath('data.kpch.summary.progress_percent', 100)
+            ->assertJsonPath('data.kpch.summary.is_complete', true);
+
+        // Unauthorized teacher group and other-student requests must stay denied.
+        Sanctum::actingAs($this->viewer('teacher', $this->sena->id, ['SENA-M3-B']));
+        $this->getJson('/api/v1/students/6650100001/subjects?level=1')->assertNotFound();
+
+        Sanctum::actingAs($this->viewer('student', $this->sena->id, [], '6650100001'));
+        $this->getJson('/api/v1/students/6650100002/subjects?level=1')->assertNotFound();
+    }
+
+    public function test_student_subjects_deduplicate_repeated_codes_and_exclude_already_passed_pending_credits(): void
+    {
+        $student = (new DemoStudentRepository)->students([1])[0];
+        $repository = \Mockery::mock(StudentRepository::class);
+        $repository->shouldReceive('students')->with([$this->sena->id])->andReturn([$student]);
+        $repository->shouldReceive('subjectsFor')->with($student)->andReturn([
+            new \App\Domain\Students\Models\RegisteredSubject($student->code, 'พค11001', 'คณิตศาสตร์', 3.0, 'compulsory', '2/2569', 'registered', false, null, false),
+            new \App\Domain\Students\Models\RegisteredSubject($student->code, 'สค12025', 'ประวัติศาสตร์ชาติไทย', 2.0, 'elective', '2/2569', 'registered', false, null, false),
+            new \App\Domain\Students\Models\RegisteredSubject($student->code, 'พค11001', 'คณิตศาสตร์', 3.0, 'compulsory', '2/2568', 'passed', false, '3', true),
+            new \App\Domain\Students\Models\RegisteredSubject($student->code, 'พค11001', 'คณิตศาสตร์', 3.0, 'compulsory', '1/2568', 'needs_improvement', false, '0', true),
+            new \App\Domain\Students\Models\RegisteredSubject($student->code, 'พท11001', 'ภาษาไทย', 3.0, 'compulsory', '1/2568', 'transferred', true, null, false),
+            new \App\Domain\Students\Models\RegisteredSubject($student->code, 'อช11001', 'ช่องทางการเข้าสู่อาชีพ', 2.0, 'elective', '1/2568', 'passed', false, 'ผ', true),
+        ]);
+        $repository->shouldReceive('kpchFor')->with($student)->andReturn([
+            new \App\Domain\Students\Models\KpchActivity($student->code, 'k1', 'จิตอาสา', '1/2568', 80.0, 'activity', null),
+            new \App\Domain\Students\Models\KpchActivity($student->code, 'k2', 'เทียบโอน กพช.', '2/2568', 120.0, 'transfer', null),
+        ]);
+        $this->app->instance(StudentRepository::class, $repository);
+        Sanctum::actingAs($this->viewer('admin'));
+
+        $this->getJson('/api/v1/students/'.$student->code.'/subjects?level=1')
+            ->assertOk()
+            ->assertJsonPath('data.summary.earned_credits', 8)
+            ->assertJsonPath('data.summary.compulsory_earned_credits', 6)
+            ->assertJsonPath('data.summary.elective_earned_credits', 2)
+            ->assertJsonPath('data.summary.pending_credits', 2)
+            ->assertJsonPath('data.summary.compulsory_pending_credits', 0)
+            ->assertJsonPath('data.summary.elective_pending_credits', 2)
+            ->assertJsonPath('data.summary.graded_subjects', 4)
+            ->assertJsonPath('data.summary.pending_subjects', 2)
+            ->assertJsonPath('data.summary.failed_subjects', 1)
+            ->assertJsonPath('data.kpch.summary.total_hours', 200)
+            ->assertJsonPath('data.kpch.summary.is_complete', true)
+            ->assertJsonPath('data.kpch.items.0.term', '2/2568');
+    }
+
     public function test_reports_are_computed_from_the_same_accessible_dataset(): void
     {
         Sanctum::actingAs($this->viewer('teacher', $this->sena->id, ['SENA-M3-A']));
