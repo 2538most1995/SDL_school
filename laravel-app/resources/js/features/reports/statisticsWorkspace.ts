@@ -43,6 +43,19 @@ export type GenericReportRow = {
     completion_status?: string;
     examStatus?: string;
     nnet?: string;
+    credits_earned?: number;
+    compulsory_earned?: number;
+    elective_earned?: number;
+    credits_pending?: number;
+    compulsory_pending?: number;
+    elective_pending?: number;
+    credits_projected?: number;
+    compulsory_projected?: number;
+    elective_projected?: number;
+    credits_required?: number;
+    compulsory_required?: number;
+    elective_required?: number;
+    pending_subjects_count?: number;
 };
 
 export type GenericReportPayload = {
@@ -269,8 +282,23 @@ export function registrationStudentsToGeneric(payload: RegistrationStudentReport
     })) };
 }
 
+export function compareStudentCodes(left: string, right: string): number {
+    return left.trim().localeCompare(right.trim(), 'en', { numeric: true, sensitivity: 'base' });
+}
+
+export function sortStatisticStudentsByCode(students: GenericReportRow[]): GenericReportRow[] {
+    return [...students].sort((left, right) => {
+        const leftCode = String(left.student_id ?? left.secondary ?? left.id ?? '');
+        const rightCode = String(right.student_id ?? right.secondary ?? right.id ?? '');
+        return compareStudentCodes(leftCode, rightCode)
+            || String(left.level ?? '').localeCompare(String(right.level ?? ''), 'th')
+            || String(left.name ?? left.primary ?? '').localeCompare(String(right.name ?? right.primary ?? ''), 'th');
+    });
+}
+
 export function uniqueStatisticStudents(students: GenericReportRow[]): GenericReportRow[] {
-    return [...new Map(students.map((student) => [student.entity_key || `${student.level ?? ""}|${student.student_id ?? student.secondary ?? student.id}`, student])).values()];
+    const unique = [...new Map(students.map((student) => [student.entity_key || `${student.level ?? ""}|${student.student_id ?? student.secondary ?? student.id}`, student])).values()];
+    return sortStatisticStudentsByCode(unique);
 }
 
 /** Build the same two-axis structure for generic reports that expose level/group rows. */
@@ -341,6 +369,12 @@ export function genericPayloadToCrossTab(
     });
 
     const rowItems = Array.from(rows.values()).sort((left, right) => left.label.localeCompare(right.label, 'th', { numeric: true }));
+    rowItems.forEach((row) => {
+        if (!row.studentsByCell) return;
+        Object.keys(row.studentsByCell).forEach((columnKey) => {
+            row.studentsByCell![columnKey] = sortStatisticStudentsByCode(row.studentsByCell![columnKey]);
+        });
+    });
     const columnItems = Array.from(columns.values()).sort((left, right) => left.label.localeCompare(right.label, 'th', { numeric: true }));
     let largestCell: StatisticCrossTabPayload['summary']['largest_cell'] = null;
     let nonZeroCells = 0;

@@ -642,7 +642,7 @@ final readonly class LegacyStudentReportService
                                    {$finCauseSql} {$finSemSql} {$finSem2Sql} {$expFlagSql} {$expSemSql} {$ntSql1} {$ntSql2} {$ntSemSql} {$ntNosemSql} {$genderSql} {$targetGroup} {$nnetSql}
                             FROM {$student} s {$join}
                             WHERE ".implode(' AND ', array_filter($conditions)).'
-                            ORDER BY s.name ASC, s.surname ASC, s._perf_id10 ASC';
+                            ORDER BY s._perf_id10 ASC, s.name ASC, s.surname ASC';
 
             $studentList = $this->rows($studentsSql, $bindings);
             if ($studentList === []) {
@@ -664,6 +664,7 @@ final readonly class LegacyStudentReportService
             foreach (array_chunk($studentCodes, 500) as $studentCodeChunk) {
                 $placeholders = implode(',', array_fill(0, count($studentCodeChunk), '?'));
                 $academicSql = "SELECT g._perf_std10 AS student_code,
+                                       g._perf_sub AS perf_sub,
                                        g.grade,
                                        g.typ_code,
                                        g._perf_semestry AS term,
@@ -675,7 +676,7 @@ final readonly class LegacyStudentReportService
                                 LEFT JOIN {$subject} sub ON sub._perf_sub = g._perf_sub
                                 WHERE g._perf_std10 IN ({$placeholders})";
 
-                foreach ($this->rows($academicSql, $studentCodeChunk) as $aRow) {
+                foreach ($this->rows($academicSql, $studentCodeChunk) as $rowIdx => $aRow) {
                     $code = trim((string) ($aRow['student_code'] ?? ''));
                     if ($code === '') {
                         continue;
@@ -686,14 +687,16 @@ final readonly class LegacyStudentReportService
                         'compulsory_registered' => 0.0,
                         'elective_registered' => 0.0,
                         'exam_taken' => false,
+                        'earned_subjects' => [],
+                        'pending_candidates' => [],
                     ];
 
                     $gradeVal = trim((string) ($aRow['grade'] ?? ''));
                     $subType = trim((string) ($aRow['sub_type'] ?? ''));
                     $typCode = trim((string) ($aRow['typ_code'] ?? ''));
-                    $subCode = strtoupper(trim((string) ($aRow['sub_code'] ?? '')));
+                    $subCode = strtoupper(trim((string) ($aRow['sub_code'] ?? $aRow['perf_sub'] ?? '')));
                     $subName = strtoupper(trim((string) ($aRow['sub_name'] ?? '')));
-                    $credit = (float) ($aRow['sub_credit'] ?? 0);
+                    $credit = max(0.0, (float) ($aRow['sub_credit'] ?? 0));
                     $rawTerm = (string) ($aRow['term'] ?? '');
                     $term = AcademicTerm::normalize($rawTerm);
 
@@ -708,11 +711,27 @@ final readonly class LegacyStudentReportService
                         $isPass = true;
                     } elseif ($gradeVal !== '' && is_numeric($gradeVal)) {
                         $isPass = (float) $gradeVal >= 1.0;
+                    } elseif (in_array($gradeVal, ['ผ', 'ผ่าน'], true)) {
+                        $isPass = true;
                     }
 
                     $isCompulsory = in_array($subType, ['1', 'บังคับ', 'compulsory'], true);
                     if (! $isCompulsory && $subType === '') {
                         $isCompulsory = str_contains($subCode, 'ทร') || str_contains($subCode, 'ทช') || str_contains($subName, 'บังคับ');
+                    }
+
+                    $isExamSubject = str_contains($subCode, 'N-NET') || str_contains($subCode, 'E-EXAM') || str_contains($subName, 'N-NET') || str_contains($subName, 'E-EXAM');
+                    $isTermAtOrBefore = $selectedTerm === null || $term === null || AcademicTerm::compare($term, $selectedTerm) <= 0;
+                    $isPendingGrade = $typCode !== '1' && ($gradeVal === '' || $gradeVal === '-');
+
+                    if (! $isExamSubject && $isTermAtOrBefore) {
+                        $subjectKey = $subCode !== '' ? $subCode : '#'.$rowIdx;
+                        $subjectKind = $isCompulsory ? 'compulsory' : 'elective';
+                        if ($isPass) {
+                            $studentMetrics[$code]['earned_subjects'][$subjectKey] ??= ['type' => $subjectKind, 'credits' => $credit];
+                        } elseif ($isPendingGrade) {
+                            $studentMetrics[$code]['pending_candidates'][] = ['key' => $subjectKey, 'type' => $subjectKind, 'credits' => $credit];
+                        }
                     }
 
                     if ($isTermMatch) {
@@ -732,7 +751,6 @@ final readonly class LegacyStudentReportService
                         }
                     }
 
-                    $isExamSubject = str_contains($subCode, 'N-NET') || str_contains($subCode, 'E-EXAM') || str_contains($subName, 'N-NET') || str_contains($subName, 'E-EXAM');
                     if ($isExamSubject && is_numeric($gradeVal) && (float) $gradeVal > 0) {
                         $studentMetrics[$code]['exam_taken'] = true;
                     }
@@ -803,6 +821,37 @@ final readonly class LegacyStudentReportService
                 // if total earned credits + registered credits in selected term meet graduation requirements.
                 // Applied uniformly across all academic terms and districts.
                 if ($grandTotal >= $reqTotal || ($compTotal >= $reqComp && $elecTotal >= $reqElec)) {
+                    $compEarnedSummary = 0.0;
+                    $elecEarnedSummary = 0.0;
+                    $earnedMap = $m['earned_subjects'] ?? [];
+                    foreach ($earnedMap as $entry) {
+                        if ($entry['type'] === 'compulsory') {
+                            $compEarnedSummary += $entry['credits'];
+                        } else {
+                            $elecEarnedSummary += $entry['credits'];
+                        }
+                    }
+                    $pendingMap = [];
+                    foreach ($m['pending_candidates'] ?? [] as $candidate) {
+                        if (! isset($earnedMap[$candidate['key']])) {
+                            $pendingMap[$candidate['key']] ??= $candidate;
+                        }
+                    }
+                    $compPendingSummary = 0.0;
+                    $elecPendingSummary = 0.0;
+                    foreach ($pendingMap as $entry) {
+                        if ($entry['type'] === 'compulsory') {
+                            $compPendingSummary += $entry['credits'];
+                        } else {
+                            $elecPendingSummary += $entry['credits'];
+                        }
+                    }
+                    $earnedSummary = round($compEarnedSummary + $elecEarnedSummary, 2);
+                    $pendingSummary = round($compPendingSummary + $elecPendingSummary, 2);
+                    $compProjectedSummary = round($compEarnedSummary + $compPendingSummary, 2);
+                    $elecProjectedSummary = round($elecEarnedSummary + $elecPendingSummary, 2);
+                    $projectedSummary = round($earnedSummary + $pendingSummary, 2);
+
                     $genderLabel = $this->resolveGender((string) ($sRow['gender'] ?? ''), (string) ($sRow['prename'] ?? ''));
                     $rows[] = [
                         'id' => "{$set->districtId}-{$set->level}-{$code}",
@@ -817,7 +866,20 @@ final readonly class LegacyStudentReportService
                         'group_label' => $this->groupLabel($sRow),
                         'gender' => $genderLabel,
                         'target_group_code' => $sRow['target_group_code'] ?? null,
-                        'metric' => number_format($grandTotal, 0).'/'.number_format($reqTotal, 0).' หน่วยกิต (บังคับ '.number_format($compTotal, 0).' / เลือก '.number_format($elecTotal, 0).')',
+                        'metric' => number_format($projectedSummary, 0).'/'.number_format($reqTotal, 0).' หน่วยกิต (ผ่าน '.number_format($earnedSummary, 0).' + รอผล '.number_format($pendingSummary, 0).')',
+                        'credits_earned' => $earnedSummary,
+                        'compulsory_earned' => round($compEarnedSummary, 2),
+                        'elective_earned' => round($elecEarnedSummary, 2),
+                        'credits_pending' => $pendingSummary,
+                        'compulsory_pending' => round($compPendingSummary, 2),
+                        'elective_pending' => round($elecPendingSummary, 2),
+                        'credits_projected' => $projectedSummary,
+                        'compulsory_projected' => $compProjectedSummary,
+                        'elective_projected' => $elecProjectedSummary,
+                        'credits_required' => round($reqTotal, 2),
+                        'compulsory_required' => round($reqComp, 2),
+                        'elective_required' => round($reqElec, 2),
+                        'pending_subjects_count' => count($pendingMap),
                         'examStatus' => $examStatus,
                         'nnet' => $examStatus,
                     ];

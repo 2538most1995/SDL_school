@@ -47,12 +47,18 @@ export type StudentSubjectsSummary = {
     pending_credits?: number;
     compulsory_pending_credits?: number;
     elective_pending_credits?: number;
+    projected_credits?: number;
+    compulsory_projected_credits?: number;
+    elective_projected_credits?: number;
     required_credits?: number;
     compulsory_required_credits?: number;
     elective_required_credits?: number;
     remaining_credits?: number;
     compulsory_remaining_credits?: number;
     elective_remaining_credits?: number;
+    projected_remaining_credits?: number;
+    compulsory_projected_remaining_credits?: number;
+    elective_projected_remaining_credits?: number;
 };
 
 export type StudentSubjectsResponse = {
@@ -114,12 +120,19 @@ export type ComputedSubjectSummary = {
     pendingCredits: number;
     compulsoryPending: number;
     electivePending: number;
+    projectedCredits: number;
+    compulsoryProjected: number;
+    electiveProjected: number;
     requiredCredits: number;
     compulsoryRequired: number;
     electiveRequired: number;
     remainingCredits: number;
     compulsoryRemaining: number;
     electiveRemaining: number;
+    projectedRemaining: number;
+    compulsoryProjectedRemaining: number;
+    electiveProjectedRemaining: number;
+    isProjectedComplete: boolean;
 };
 
 export function buildStudentSubjectsPath(studentCode: string, level = ''): string {
@@ -308,6 +321,12 @@ export function summarizeStudentSubjects(
 
     const earnedCredits = roundTwo(compulsoryEarned + electiveEarned);
     const pendingCredits = roundTwo(compulsoryPending + electivePending);
+    const projectedCredits = roundTwo(earnedCredits + pendingCredits);
+    const compulsoryProjected = roundTwo(compulsoryEarned + compulsoryPending);
+    const electiveProjected = roundTwo(electiveEarned + electivePending);
+    const roundedRequired = roundTwo(requiredCredits);
+    const roundedCompRequired = roundTwo(compulsoryRequired);
+    const roundedElecRequired = roundTwo(electiveRequired);
 
     return {
         totalSubjects: items.length,
@@ -327,12 +346,22 @@ export function summarizeStudentSubjects(
         pendingCredits,
         compulsoryPending: roundTwo(compulsoryPending),
         electivePending: roundTwo(electivePending),
-        requiredCredits: roundTwo(requiredCredits),
-        compulsoryRequired: roundTwo(compulsoryRequired),
-        electiveRequired: roundTwo(electiveRequired),
-        remainingCredits: Math.max(0, roundTwo(requiredCredits - earnedCredits)),
-        compulsoryRemaining: Math.max(0, roundTwo(compulsoryRequired - compulsoryEarned)),
-        electiveRemaining: Math.max(0, roundTwo(electiveRequired - electiveEarned)),
+        projectedCredits,
+        compulsoryProjected,
+        electiveProjected,
+        requiredCredits: roundedRequired,
+        compulsoryRequired: roundedCompRequired,
+        electiveRequired: roundedElecRequired,
+        remainingCredits: Math.max(0, roundTwo(roundedRequired - earnedCredits)),
+        compulsoryRemaining: Math.max(0, roundTwo(roundedCompRequired - compulsoryEarned)),
+        electiveRemaining: Math.max(0, roundTwo(roundedElecRequired - electiveEarned)),
+        projectedRemaining: Math.max(0, roundTwo(roundedRequired - projectedCredits)),
+        compulsoryProjectedRemaining: Math.max(0, roundTwo(roundedCompRequired - compulsoryProjected)),
+        electiveProjectedRemaining: Math.max(0, roundTwo(roundedElecRequired - electiveProjected)),
+        isProjectedComplete: roundedRequired > 0
+            && projectedCredits >= roundedRequired
+            && compulsoryProjected >= roundedCompRequired
+            && electiveProjected >= roundedElecRequired,
     };
 }
 
@@ -468,6 +497,9 @@ export function buildStudentSubjectsExcelSheets(params: {
         ['หน่วยกิตวิชาบังคับ (ผ่านแล้ว)', summary.compulsoryEarned, summary.compulsoryRequired > 0 ? `เกณฑ์ ${summary.compulsoryRequired} นก. (ขาด ${summary.compulsoryRemaining} นก.)` : ''],
         ['หน่วยกิตวิชาเลือก (ผ่านแล้ว)', summary.electiveEarned, summary.electiveRequired > 0 ? `เกณฑ์ ${summary.electiveRequired} นก. (ขาด ${summary.electiveRemaining} นก.)` : ''],
         ['หน่วยกิตที่กำลังลงทะเบียน (รอผล)', summary.pendingCredits, `บังคับ ${summary.compulsoryPending} นก. · เลือก ${summary.electivePending} นก.`],
+        ['รวมหน่วยกิตที่ลงทะเบียนไปแล้วทั้งหมด (ผ่านแล้ว + รอผล)', summary.projectedCredits, summary.requiredCredits > 0 ? (summary.isProjectedComplete ? `ครบเกณฑ์ ${summary.requiredCredits} นก.` : `เกณฑ์ ${summary.requiredCredits} นก. (ยังขาด ${summary.projectedRemaining} นก.)`) : ''],
+        ['รวมวิชาบังคับ (ผ่านแล้ว + รอผล)', summary.compulsoryProjected, summary.compulsoryRequired > 0 ? `เกณฑ์ ${summary.compulsoryRequired} นก. (ขาดอีก ${summary.compulsoryProjectedRemaining} นก.)` : ''],
+        ['รวมวิชาเลือก (ผ่านแล้ว + รอผล)', summary.electiveProjected, summary.electiveRequired > 0 ? `เกณฑ์ ${summary.electiveRequired} นก. (ขาดอีก ${summary.electiveProjectedRemaining} นก.)` : ''],
         ['ชั่วโมง กพช. สะสม', kpch.summary.total_hours, kpch.summary.is_complete ? `ผ่านเกณฑ์ ${kpch.summary.target_hours} ชม.` : `ขาดอีก ${kpch.summary.remaining_hours} ชม. (เกณฑ์ ${kpch.summary.target_hours} ชม.)`],
     ];
 

@@ -6,6 +6,7 @@ use App\Domain\Students\Models\Grade;
 use App\Domain\Students\Models\Student;
 use App\Domain\Students\Repositories\StudentRepository;
 use App\Domain\Students\Support\AcademicTerm;
+use App\Domain\Students\Support\CurriculumCatalog;
 use App\Domain\Students\Support\ExamEligibilityStatistics;
 use App\Domain\Students\Support\ExtendedStudentStatistics;
 use App\Domain\Students\Support\RegistrationStatistics;
@@ -215,16 +216,19 @@ final readonly class StudentReportService
         $terms = $this->academicTerms($gradesByStudent);
         $selectedTerm = $this->selectedAcademicTerm($filters, $terms);
         $projectedCreditsByStudent = [];
+        $creditSummariesByStudent = [];
         $students = array_values(array_filter(
             $students,
-            function (Student $student) use ($gradesByStudent, $selectedTerm, &$projectedCreditsByStudent): bool {
+            function (Student $student) use ($gradesByStudent, $selectedTerm, &$projectedCreditsByStudent, &$creditSummariesByStudent): bool {
                 if ($student->status !== 'studying') {
                     return false;
                 }
 
                 $projectedCredits = 0.0;
                 $registeredInSelectedTerm = false;
-                foreach ($this->studentGrades($gradesByStudent, $student) as $grade) {
+                $earnedSubjects = [];
+                $pendingCandidates = [];
+                foreach ($this->studentGrades($gradesByStudent, $student) as $index => $grade) {
                     $gradeTerm = AcademicTerm::normalize($grade->term);
                     if ($selectedTerm !== null && $gradeTerm === $selectedTerm) {
                         $registeredInSelectedTerm = true;
@@ -235,16 +239,72 @@ final readonly class StudentReportService
                     if ($grade->isPassed() || ($selectedTerm !== null && $gradeTerm === $selectedTerm)) {
                         $projectedCredits += $grade->credits;
                     }
+
+                    $subjectCode = mb_strtoupper(trim($grade->subjectCode));
+                    $haystack = $subjectCode.' '.mb_strtoupper(trim($grade->subjectName));
+                    if (str_contains($haystack, 'N-NET') || str_contains($haystack, 'E-EXAM')) {
+                        continue;
+                    }
+                    $key = $subjectCode !== '' ? $subjectCode : '#'.$index;
+                    $type = $grade->subjectType === 'compulsory' ? 'compulsory' : 'elective';
+                    $credits = max(0.0, $grade->credits);
+                    $rawGrade = trim((string) ($grade->grade ?? ''));
+                    if ($grade->transferred || $grade->isPassed()) {
+                        $earnedSubjects[$key] ??= ['type' => $type, 'credits' => $credits];
+                    } elseif ($rawGrade === '' || $rawGrade === '-') {
+                        $pendingCandidates[] = ['key' => $key, 'type' => $type, 'credits' => $credits];
+                    }
                 }
 
-                $projectedCreditsByStudent["{$student->districtId}|{$student->level}|{$student->code}"] = $projectedCredits;
+                $compEarned = 0.0;
+                $elecEarned = 0.0;
+                foreach ($earnedSubjects as $entry) {
+                    if ($entry['type'] === 'compulsory') {
+                        $compEarned += $entry['credits'];
+                    } else {
+                        $elecEarned += $entry['credits'];
+                    }
+                }
+                $pendingSubjects = [];
+                foreach ($pendingCandidates as $candidate) {
+                    if (! isset($earnedSubjects[$candidate['key']])) {
+                        $pendingSubjects[$candidate['key']] ??= $candidate;
+                    }
+                }
+                $compPending = 0.0;
+                $elecPending = 0.0;
+                foreach ($pendingSubjects as $entry) {
+                    if ($entry['type'] === 'compulsory') {
+                        $compPending += $entry['credits'];
+                    } else {
+                        $elecPending += $entry['credits'];
+                    }
+                }
+                $requirements = CurriculumCatalog::creditRequirements($student->level);
+                $studentKey = "{$student->districtId}|{$student->level}|{$student->code}";
+                $projectedCreditsByStudent[$studentKey] = $projectedCredits;
+                $creditSummariesByStudent[$studentKey] = [
+                    'credits_earned' => round($compEarned + $elecEarned, 2),
+                    'compulsory_earned' => round($compEarned, 2),
+                    'elective_earned' => round($elecEarned, 2),
+                    'credits_pending' => round($compPending + $elecPending, 2),
+                    'compulsory_pending' => round($compPending, 2),
+                    'elective_pending' => round($elecPending, 2),
+                    'credits_projected' => round($compEarned + $elecEarned + $compPending + $elecPending, 2),
+                    'compulsory_projected' => round($compEarned + $compPending, 2),
+                    'elective_projected' => round($elecEarned + $elecPending, 2),
+                    'credits_required' => $requirements['total'] > 0 ? $requirements['total'] : round($student->creditsRequired, 2),
+                    'compulsory_required' => $requirements['compulsory'] > 0 ? $requirements['compulsory'] : round($student->compulsoryCreditsRequired, 2),
+                    'elective_required' => $requirements['elective'] > 0 ? $requirements['elective'] : round($student->electiveCreditsRequired, 2),
+                    'pending_subjects_count' => count($pendingSubjects),
+                ];
 
                 return ($selectedTerm === null || $registeredInSelectedTerm)
                     && $projectedCredits >= $student->creditsRequired;
             },
         ));
 
-        $rows = array_map(function (Student $student) use ($gradesByStudent, $projectedCreditsByStudent): array {
+        $rows = array_map(function (Student $student) use ($gradesByStudent, $projectedCreditsByStudent, $creditSummariesByStudent): array {
             $studentGrades = $this->studentGrades($gradesByStudent, $student);
             $examTaken = false;
             foreach ($studentGrades as $grade) {
@@ -270,6 +330,22 @@ final readonly class StudentReportService
                 $examTaken = true;
             }
             $examStatus = $examTaken ? 'สอบแล้ว' : 'มีสิทธิ์สอบ';
+            $studentKey = "{$student->districtId}|{$student->level}|{$student->code}";
+            $creditSummary = $creditSummariesByStudent[$studentKey] ?? [
+                'credits_earned' => round($student->creditsEarned, 2),
+                'compulsory_earned' => round($student->compulsoryCreditsEarned, 2),
+                'elective_earned' => round($student->electiveCreditsEarned, 2),
+                'credits_pending' => 0.0,
+                'compulsory_pending' => 0.0,
+                'elective_pending' => 0.0,
+                'credits_projected' => round($projectedCreditsByStudent[$studentKey] ?? $student->creditsEarned, 2),
+                'compulsory_projected' => round($student->compulsoryCreditsEarned, 2),
+                'elective_projected' => round($student->electiveCreditsEarned, 2),
+                'credits_required' => round($student->creditsRequired, 2),
+                'compulsory_required' => round($student->compulsoryCreditsRequired, 2),
+                'elective_required' => round($student->electiveCreditsRequired, 2),
+                'pending_subjects_count' => 0,
+            ];
 
             return [
                 'id' => "{$student->districtId}-{$student->level}-{$student->code}",
@@ -283,11 +359,14 @@ final readonly class StudentReportService
                 'group_code' => $student->groupCode,
                 'group_label' => $student->groupName,
                 'gender' => (string) ($student->demographics['gender'] ?? 'ไม่ระบุ'),
-                'metric' => number_format($projectedCreditsByStudent["{$student->districtId}|{$student->level}|{$student->code}"] ?? 0, 0).'/'.number_format($student->creditsRequired, 0).' หน่วยกิต (คาดว่าจะจบ)',
+                'metric' => number_format($creditSummary['credits_projected'], 0).'/'.number_format($creditSummary['credits_required'], 0).' หน่วยกิต (ผ่าน '.number_format($creditSummary['credits_earned'], 0).' + รอผล '.number_format($creditSummary['credits_pending'], 0).')',
+                ...$creditSummary,
                 'examStatus' => $examStatus,
                 'nnet' => $examStatus,
             ];
         }, $students);
+
+        usort($rows, static fn (array $left, array $right): int => strnatcasecmp((string) ($left['student_id'] ?? ''), (string) ($right['student_id'] ?? '')));
 
         $examStatusFilter = trim((string) ($filters['exam_status'] ?? ''));
         if ($examStatusFilter === 'taken') {

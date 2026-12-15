@@ -15,6 +15,7 @@ import {
     registrationPayloadsToStatisticRows,
     reportById,
     registrationStudentsToGeneric,
+    sortStatisticStudentsByCode,
     uniqueStatisticStudents,
     statisticCategories,
     statisticReports,
@@ -216,4 +217,32 @@ test('registration student adapter keeps same code in different levels and missi
     assert.equal(crossTab.columns[0].label, 'ไม่มีวิชาลงทะเบียนในภาคเรียนนี้');
     assert.equal(uniqueStatisticStudents(payload.rows).length, 2);
     assert.equal(genericPayloadToCrossTab(payload, { vertical: ['group'], horizontal: ['age'] }).columns[0].label, '20 ปี');
+});
+
+test('statistic student lists sort ascending by student code across cells and aggregates', () => {
+    const unsorted = [
+        { id: '1', student_id: '6713000514', primary: 'กมลภพ', secondary: '6713000514', level: 'มัธยมศึกษาตอนปลาย', group: 'กลุ่ม ก', metric: '' },
+        { id: '2', student_id: '6823000608', primary: 'กรกนก', secondary: '6823000608', level: 'มัธยมศึกษาตอนปลาย', group: 'กลุ่ม ก', metric: '' },
+        { id: '3', student_id: '6423000062', primary: 'ฉัตรธิดา', secondary: '6423000062', level: 'มัธยมศึกษาตอนปลาย', group: 'กลุ่ม ก', metric: '' },
+        { id: '4', student_id: '6613001219', primary: 'กันทิมา', secondary: '6613001219', level: 'มัธยมศึกษาตอนปลาย', group: 'กลุ่ม ก', metric: '' },
+    ];
+
+    assert.deepEqual(
+        sortStatisticStudentsByCode(unsorted).map((row) => row.student_id),
+        ['6423000062', '6613001219', '6713000514', '6823000608'],
+    );
+    assert.deepEqual(
+        uniqueStatisticStudents([...unsorted, unsorted[0]]).map((row) => row.student_id),
+        ['6423000062', '6613001219', '6713000514', '6823000608'],
+    );
+
+    const crossTab = genericPayloadToCrossTab(
+        { total: 4, active: 4, groups: 1, rows: unsorted },
+        { vertical: ['level'], horizontal: ['level'] },
+    );
+    const cellStudents = crossTab.rows[0].studentsByCell[crossTab.columns[0].key];
+    assert.deepEqual(
+        cellStudents.map((row) => row.student_id),
+        ['6423000062', '6613001219', '6713000514', '6823000608'],
+    );
 });

@@ -361,11 +361,17 @@ final class StudentApiTest extends TestCase
             ->assertJsonPath('data.summary.pending_credits', 2)
             ->assertJsonPath('data.summary.compulsory_pending_credits', 0)
             ->assertJsonPath('data.summary.elective_pending_credits', 2)
+            ->assertJsonPath('data.summary.projected_credits', 14)
+            ->assertJsonPath('data.summary.compulsory_projected_credits', 10)
+            ->assertJsonPath('data.summary.elective_projected_credits', 4)
             ->assertJsonPath('data.summary.required_credits', 48)
             ->assertJsonPath('data.summary.compulsory_required_credits', 36)
             ->assertJsonPath('data.summary.elective_required_credits', 12)
             ->assertJsonPath('data.summary.compulsory_remaining_credits', 26)
             ->assertJsonPath('data.summary.elective_remaining_credits', 10)
+            ->assertJsonPath('data.summary.projected_remaining_credits', 34)
+            ->assertJsonPath('data.summary.compulsory_projected_remaining_credits', 26)
+            ->assertJsonPath('data.summary.elective_projected_remaining_credits', 8)
             ->assertJsonPath('data.summary.gpax', 3.17)
             ->assertJsonPath('data.kpch.summary.total_hours', 128)
             ->assertJsonPath('data.kpch.summary.target_hours', 200)
@@ -435,12 +441,70 @@ final class StudentApiTest extends TestCase
             ->assertJsonPath('data.summary.pending_credits', 2)
             ->assertJsonPath('data.summary.compulsory_pending_credits', 0)
             ->assertJsonPath('data.summary.elective_pending_credits', 2)
+            ->assertJsonPath('data.summary.projected_credits', 10)
+            ->assertJsonPath('data.summary.compulsory_projected_credits', 6)
+            ->assertJsonPath('data.summary.elective_projected_credits', 4)
             ->assertJsonPath('data.summary.graded_subjects', 4)
             ->assertJsonPath('data.summary.pending_subjects', 2)
             ->assertJsonPath('data.summary.failed_subjects', 1)
             ->assertJsonPath('data.kpch.summary.total_hours', 200)
             ->assertJsonPath('data.kpch.summary.is_complete', true)
             ->assertJsonPath('data.kpch.items.0.term', '2/2568');
+    }
+
+    public function test_expected_graduates_returns_sorted_student_codes_and_pending_credit_projections(): void
+    {
+        $base = (new DemoStudentRepository)->students([1])[0];
+        $makeStudent = fn (string $code, string $firstName): Student => new Student(...[
+            ...get_object_vars($base),
+            'code' => $code,
+            'districtId' => $this->sena->id,
+            'firstName' => $firstName,
+            'level' => 1,
+            'levelLabel' => 'ประถมศึกษา',
+            'creditsRequired' => 48.0,
+        ]);
+        $studentLaterCode = $makeStudent('6811000050', 'กมลภพ');
+        $studentEarlierCode = $makeStudent('6711000010', 'ธนชัย');
+
+        $repository = \Mockery::mock(StudentRepository::class);
+        $repository->shouldReceive('students')->with([$this->sena->id])->andReturn([$studentLaterCode, $studentEarlierCode]);
+        $repository->shouldReceive('gradesForMany')->andReturn([
+            "{$this->sena->id}|1|{$studentLaterCode->code}" => [
+                new \App\Domain\Students\Models\Grade($studentLaterCode->code, 'C1', 'วิชาบังคับเดิม', 30.0, 'compulsory', '1/2569', '3.0'),
+                new \App\Domain\Students\Models\Grade($studentLaterCode->code, 'E1', 'วิชาเลือกเดิม', 8.0, 'elective', '1/2569', '3.5'),
+                new \App\Domain\Students\Models\Grade($studentLaterCode->code, 'C2', 'วิชาบังคับรอผล', 6.0, 'compulsory', '2/2569', null),
+                new \App\Domain\Students\Models\Grade($studentLaterCode->code, 'E2', 'วิชาเลือกรอผล', 4.0, 'elective', '2/2569', null),
+            ],
+            "{$this->sena->id}|1|{$studentEarlierCode->code}" => [
+                new \App\Domain\Students\Models\Grade($studentEarlierCode->code, 'C1', 'วิชาบังคับเดิม', 36.0, 'compulsory', '1/2569', '4.0'),
+                new \App\Domain\Students\Models\Grade($studentEarlierCode->code, 'E1', 'วิชาเลือกเดิม', 10.0, 'elective', '1/2569', '3.0'),
+                new \App\Domain\Students\Models\Grade($studentEarlierCode->code, 'E2', 'วิชาเลือกรอผล', 2.0, 'elective', '2/2569', null),
+            ],
+        ]);
+        $this->app->instance(StudentRepository::class, $repository);
+        Sanctum::actingAs($this->viewer('admin'));
+
+        $this->getJson('/api/v1/reports/expected-graduates?term=2/2569')
+            ->assertOk()
+            ->assertJsonCount(2, 'data.rows')
+            ->assertJsonPath('data.rows.0.student_id', '6711000010')
+            ->assertJsonPath('data.rows.0.credits_earned', 46)
+            ->assertJsonPath('data.rows.0.compulsory_earned', 36)
+            ->assertJsonPath('data.rows.0.elective_earned', 10)
+            ->assertJsonPath('data.rows.0.credits_pending', 2)
+            ->assertJsonPath('data.rows.0.elective_pending', 2)
+            ->assertJsonPath('data.rows.0.credits_projected', 48)
+            ->assertJsonPath('data.rows.0.credits_required', 48)
+            ->assertJsonPath('data.rows.1.student_id', '6811000050')
+            ->assertJsonPath('data.rows.1.credits_earned', 38)
+            ->assertJsonPath('data.rows.1.credits_pending', 10)
+            ->assertJsonPath('data.rows.1.compulsory_pending', 6)
+            ->assertJsonPath('data.rows.1.elective_pending', 4)
+            ->assertJsonPath('data.rows.1.credits_projected', 48)
+            ->assertJsonPath('data.rows.1.compulsory_projected', 36)
+            ->assertJsonPath('data.rows.1.elective_projected', 12)
+            ->assertJsonPath('data.rows.1.pending_subjects_count', 2);
     }
 
     public function test_reports_are_computed_from_the_same_accessible_dataset(): void

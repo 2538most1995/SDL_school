@@ -613,6 +613,9 @@ final readonly class StudentAcademicService
 
         $earnedCredits = round($compulsoryEarned + $electiveEarned, 2);
         $pendingCredits = round($compulsoryPending + $electivePending, 2);
+        $projectedCredits = round($earnedCredits + $pendingCredits, 2);
+        $compulsoryProjected = round($compulsoryEarned + $compulsoryPending, 2);
+        $electiveProjected = round($electiveEarned + $electivePending, 2);
 
         return [
             'subject_count' => count($items),
@@ -631,12 +634,18 @@ final readonly class StudentAcademicService
             'pending_credits' => $pendingCredits,
             'compulsory_pending_credits' => round($compulsoryPending, 2),
             'elective_pending_credits' => round($electivePending, 2),
+            'projected_credits' => $projectedCredits,
+            'compulsory_projected_credits' => $compulsoryProjected,
+            'elective_projected_credits' => $electiveProjected,
             'required_credits' => round($requiredCredits, 2),
             'compulsory_required_credits' => round($compulsoryRequired, 2),
             'elective_required_credits' => round($electiveRequired, 2),
             'remaining_credits' => max(0.0, round($requiredCredits - $earnedCredits, 2)),
             'compulsory_remaining_credits' => max(0.0, round($compulsoryRequired - $compulsoryEarned, 2)),
             'elective_remaining_credits' => max(0.0, round($electiveRequired - $electiveEarned, 2)),
+            'projected_remaining_credits' => max(0.0, round($requiredCredits - $projectedCredits, 2)),
+            'compulsory_projected_remaining_credits' => max(0.0, round($compulsoryRequired - $compulsoryProjected, 2)),
+            'elective_projected_remaining_credits' => max(0.0, round($electiveRequired - $electiveProjected, 2)),
         ];
     }
 

@@ -31,6 +31,7 @@ import { showErrorAlert, showSuccessAlert } from '../../lib/feedback';
 import type { PortalData } from '../../types';
 import { getFeatureDataWithDemo, sendFeatureData } from '../api';
 import { StudentSubjectsDialog } from './StudentSubjectsDialog';
+import { formatCreditNumber } from './studentSubjects';
 import {
     canExportRegistrationStatistics,
     type CategoryKey,
@@ -44,6 +45,7 @@ import {
     normalizeAxisConfiguration,
     reportById,
     registrationStudentsToGeneric,
+    sortStatisticStudentsByCode,
     uniqueStatisticStudents,
     type RegistrationStudentReportPayload,
     statisticCategories,
@@ -259,7 +261,8 @@ function OverviewStudentListDialog({
 
     if (!cellInfo) return null;
 
-    const students = cellInfo.students;
+    const students = sortStatisticStudentsByCode(cellInfo.students);
+    const isExpectedGraduates = report?.source === 'expected-graduates';
     const showExamStatus = ['expected-graduates', 'nnet-statistics', 'credit-pending'].includes(report?.source ?? '');
     const showBreakdown = (report?.id ?? 0) >= 6;
     const takenCount = students.filter((s) => s.nnet === 'สอบแล้ว' || s.examStatus === 'สอบแล้ว').length;
@@ -280,7 +283,8 @@ function OverviewStudentListDialog({
             (s.group_name ?? s.group_label ?? s.group ?? s.group_id ?? '').toLowerCase().includes(q) ||
             (s.level ?? '').toLowerCase().includes(q) ||
             (s.gender ?? '').toLowerCase().includes(q) ||
-            (s.nnet ?? s.examStatus ?? '').toLowerCase().includes(q)
+            (s.nnet ?? s.examStatus ?? '').toLowerCase().includes(q) ||
+            (s.metric ?? '').toLowerCase().includes(q)
         );
     });
 
@@ -298,6 +302,18 @@ function OverviewStudentListDialog({
                     s.group_name || s.group_label || s.group || s.group_id || '',
                     s.gender || 'ไม่ระบุ',
                 ];
+                if (isExpectedGraduates) {
+                    row.push(
+                        s.credits_earned ?? 0,
+                        s.compulsory_earned ?? 0,
+                        s.elective_earned ?? 0,
+                        s.credits_pending ?? 0,
+                        s.compulsory_pending ?? 0,
+                        s.elective_pending ?? 0,
+                        s.credits_projected ?? 0,
+                        s.credits_required ?? 0,
+                    );
+                }
                 if (showExamStatus) row.push(s.nnet || s.examStatus || '-');
                 if (showBreakdown) row.push(s.metric || '-');
                 return row;
@@ -313,6 +329,16 @@ function OverviewStudentListDialog({
                         'ระดับการศึกษา',
                         'กลุ่มเรียน',
                         'เพศ',
+                        ...(isExpectedGraduates ? [
+                            'หน่วยกิตผ่านแล้ว',
+                            'บังคับ (ผ่าน)',
+                            'เลือก (ผ่าน)',
+                            'ลงทะเบียนรอผล',
+                            'บังคับ (รอผล)',
+                            'เลือก (รอผล)',
+                            'รวมทั้งหมด (ผ่าน+รอผล)',
+                            'เกณฑ์จบ',
+                        ] : []),
                         ...(showExamStatus ? ['สถานะ N-Net / การสอบ'] : []),
                         ...(showBreakdown ? ['รายละเอียดรายงาน'] : []),
                     ],
@@ -338,7 +364,7 @@ function OverviewStudentListDialog({
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="overview-student-list-title"
-                className="max-h-[calc(100dvh-2rem)] w-full max-w-5xl overflow-y-auto rounded-[24px] border border-white/70 bg-white shadow-[0_30px_100px_rgb(2_6_23_/_0.35)]"
+                className={`max-h-[calc(100dvh-2rem)] w-full overflow-y-auto rounded-[24px] border border-white/70 bg-white shadow-[0_30px_100px_rgb(2_6_23_/_0.35)] ${isExpectedGraduates ? 'max-w-6xl' : 'max-w-5xl'}`}
             >
                 <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-5 py-4 backdrop-blur sm:px-7">
                     <div>
@@ -427,7 +453,7 @@ function OverviewStudentListDialog({
                             )}
                         </div>
                         <p className="text-xs font-bold text-slate-500">
-                            แสดง {filteredStudents.length.toLocaleString('th-TH')} จาก {students.length.toLocaleString('th-TH')} คน
+                            แสดง {filteredStudents.length.toLocaleString('th-TH')} จาก {students.length.toLocaleString('th-TH')} คน · เรียงตามรหัสนักศึกษา
                         </p>
                     </div>
 
@@ -447,6 +473,7 @@ function OverviewStudentListDialog({
                                         <th className="px-4 py-3 text-left">ระดับชั้น</th>
                                         <th className="px-4 py-3 text-left">กลุ่มเรียน</th>
                                         <th className="px-4 py-3 text-center">เพศ</th>
+                                        {isExpectedGraduates && <th className="px-4 py-3 text-left">หน่วยกิต (ผ่าน + รอผล)</th>}
                                         {showExamStatus && <th className="px-4 py-3 text-center">สถานะ N-Net / การสอบ</th>}
                                         <th className="px-4 py-3 text-center">รายวิชา</th>
                                     </tr>
@@ -471,6 +498,50 @@ function OverviewStudentListDialog({
                                                     {student.gender || 'ไม่ระบุ'}
                                                 </span>
                                             </td>
+                                            {isExpectedGraduates && (
+                                                <td className="px-4 py-3 text-left">
+                                                    {student.credits_projected !== undefined ? (() => {
+                                                        const earned = Number(student.credits_earned ?? 0);
+                                                        const pending = Number(student.credits_pending ?? 0);
+                                                        const projected = Number(student.credits_projected ?? earned + pending);
+                                                        const required = Number(student.credits_required ?? 0);
+                                                        const compEarned = Number(student.compulsory_earned ?? 0);
+                                                        const elecEarned = Number(student.elective_earned ?? 0);
+                                                        const compPending = Number(student.compulsory_pending ?? 0);
+                                                        const elecPending = Number(student.elective_pending ?? 0);
+                                                        const compProj = Number(student.compulsory_projected ?? compEarned + compPending);
+                                                        const elecProj = Number(student.elective_projected ?? elecEarned + elecPending);
+                                                        const compReq = Number(student.compulsory_required ?? 0);
+                                                        const elecReq = Number(student.elective_required ?? 0);
+                                                        const meetsCreditGoal = required > 0 && projected >= required && compProj >= compReq && elecProj >= elecReq;
+
+                                                        return (
+                                                            <div className="min-w-[185px] space-y-1">
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    <span className={`inline-flex rounded-lg px-2 py-0.5 font-mono text-xs font-black tabular-nums ${
+                                                                        meetsCreditGoal
+                                                                            ? 'bg-emerald-50 text-emerald-800'
+                                                                            : 'bg-amber-50 text-amber-800'
+                                                                    }`}>
+                                                                        รวม {formatCreditNumber(projected)}{required > 0 ? `/${formatCreditNumber(required)}` : ''} นก.
+                                                                    </span>
+                                                                    {pending > 0 && (
+                                                                        <span className="inline-flex rounded-md bg-indigo-50 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-indigo-800">
+                                                                            รอผล +{formatCreditNumber(pending)}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                <p className="text-[11px] font-semibold tabular-nums text-slate-600">
+                                                                    ผ่าน {formatCreditNumber(earned)} (บ.{formatCreditNumber(compEarned)}/ล.{formatCreditNumber(elecEarned)})
+                                                                    {pending > 0 ? ` · รอผล บ.${formatCreditNumber(compPending)}/ล.${formatCreditNumber(elecPending)}` : ''}
+                                                                </p>
+                                                            </div>
+                                                        );
+                                                    })() : (
+                                                        <span className="text-xs font-semibold text-slate-700">{student.metric || '-'}</span>
+                                                    )}
+                                                </td>
+                                            )}
                                             {showExamStatus && <td className="px-4 py-3 text-center">
                                                 <span className={`inline-flex rounded-lg px-2.5 py-1 text-xs font-bold ${
                                                     student.nnet === 'สอบแล้ว' || student.examStatus === 'สอบแล้ว'
@@ -515,6 +586,7 @@ function OverviewStudentListDialog({
                     group={subjectStudent?.group ?? ''}
                     term={report?.source === 'graduates' ? '' : term}
                     initialFilter={report?.source === 'transfers' ? 'transferred' : 'all'}
+                    reportSource={report?.source}
                 />
             </section>
         </div>

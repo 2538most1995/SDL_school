@@ -15,6 +15,7 @@ import { retainSelectedFilterOption } from '../../lib/filterOptions';
 import { showErrorAlert } from '../../lib/feedback';
 import { getFeatureDataWithDemo } from '../api';
 import { StudentSubjectsDialog } from './StudentSubjectsDialog';
+import { compareStudentCodes } from './statisticsWorkspace';
 import {
     buildRegistrationStatisticsSheets,
     canExportRegistrationStatistics,
@@ -155,7 +156,14 @@ function RegistrationStudentListDialog({
         },
     });
 
-    const rows = data?.data.rows ?? [];
+    const rows = useMemo(
+        () => [...(data?.data.rows ?? [])].sort(
+            (left, right) => compareStudentCodes(left.student.code, right.student.code)
+                || left.student.level.label.localeCompare(right.student.level.label, 'th')
+                || left.student.full_name.localeCompare(right.student.full_name, 'th'),
+        ),
+        [data?.data.rows],
+    );
 
     const filteredRows = useMemo(() => {
         if (!searchTerm.trim()) return rows;
@@ -357,7 +365,7 @@ function RegistrationStudentListDialog({
                             <MagnifyingGlass size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                         </div>
                         <p className="text-xs font-bold text-slate-500">
-                            แสดง {filteredRows.length.toLocaleString('th-TH')} จาก {rows.length.toLocaleString('th-TH')} คน
+                            แสดง {filteredRows.length.toLocaleString('th-TH')} จาก {rows.length.toLocaleString('th-TH')} คน · เรียงตามรหัสนักศึกษา
                         </p>
                     </div>
 

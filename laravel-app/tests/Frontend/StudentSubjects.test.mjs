@@ -78,6 +78,13 @@ test('summarizes earned compulsory and elective credits without duplicating repe
     assert.equal(summary.pendingCredits, 2);
     assert.equal(summary.compulsoryPending, 0);
     assert.equal(summary.electivePending, 2);
+    assert.equal(summary.projectedCredits, 10);
+    assert.equal(summary.compulsoryProjected, 6);
+    assert.equal(summary.electiveProjected, 4);
+    assert.equal(summary.projectedRemaining, 38);
+    assert.equal(summary.compulsoryProjectedRemaining, 30);
+    assert.equal(summary.electiveProjectedRemaining, 8);
+    assert.equal(summary.isProjectedComplete, false);
     assert.equal(summary.gradedCount, 5);
     assert.equal(summary.pendingCount, 2);
     assert.equal(summary.failedCount, 2);
@@ -87,6 +94,20 @@ test('summarizes earned compulsory and elective credits without duplicating repe
     assert.equal(summary.compulsoryRemaining, 30);
     assert.equal(summary.electiveRemaining, 10);
     assert.equal(summary.gpax, 3);
+
+    const expectedGraduateSummary = summarizeStudentSubjects([
+        { code: 'C1', name: 'บังคับ 1', credits: 30, type: 'compulsory', term: '1/2569', registration_status: 'passed', is_transferred: false, grade: '3.0' },
+        { code: 'E1', name: 'เลือก 1', credits: 8, type: 'elective', term: '1/2569', registration_status: 'passed', is_transferred: false, grade: '3.5' },
+        { code: 'C2', name: 'บังคับรอผล', credits: 6, type: 'compulsory', term: '2/2569', registration_status: 'registered', is_transferred: false, grade: null },
+        { code: 'E2', name: 'เลือกรอผล', credits: 4, type: 'elective', term: '2/2569', registration_status: 'registered', is_transferred: false, grade: null },
+    ], 'ประถมศึกษา');
+    assert.equal(expectedGraduateSummary.earnedCredits, 38);
+    assert.equal(expectedGraduateSummary.pendingCredits, 10);
+    assert.equal(expectedGraduateSummary.projectedCredits, 48);
+    assert.equal(expectedGraduateSummary.compulsoryProjected, 36);
+    assert.equal(expectedGraduateSummary.electiveProjected, 12);
+    assert.equal(expectedGraduateSummary.projectedRemaining, 0);
+    assert.equal(expectedGraduateSummary.isProjectedComplete, true);
 
     const visible = summarizeVisibleSubjects(items.slice(2));
     assert.equal(visible.subjectCount, 5);

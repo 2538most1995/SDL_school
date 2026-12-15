@@ -67,6 +67,7 @@ export function StudentSubjectsDialog({
     initialFilter = 'all',
     level = '',
     group = '',
+    reportSource = '',
 }: {
     isOpen: boolean;
     onClose: () => void;
@@ -76,6 +77,7 @@ export function StudentSubjectsDialog({
     initialFilter?: 'all' | 'transferred';
     level?: string;
     group?: string;
+    reportSource?: string;
 }) {
     const district = useSelectedDistrictId();
     const [activeTab, setActiveTab] = useState<SubjectViewTab>(initialFilter === 'transferred' ? 'transferred' : 'all');
@@ -336,19 +338,25 @@ export function StudentSubjectsDialog({
                                 )}
                             </p>
                             {summary.requiredCredits > 0 && (
-                                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-brand-100" aria-hidden="true">
+                                <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-brand-100" aria-hidden="true">
                                     <div
-                                        className={`h-full rounded-full transition-all ${allCreditsComplete ? 'bg-emerald-600' : 'bg-brand-600'}`}
+                                        className={`h-full transition-all ${allCreditsComplete ? 'bg-emerald-600' : 'bg-brand-600'}`}
                                         style={{ width: `${progressPercent(summary.earnedCredits, summary.requiredCredits)}%` }}
                                     />
+                                    {summary.pendingCredits > 0 && (
+                                        <div
+                                            className="h-full bg-indigo-400/80 transition-all"
+                                            style={{ width: `${Math.max(0, progressPercent(summary.projectedCredits, summary.requiredCredits) - progressPercent(summary.earnedCredits, summary.requiredCredits))}%` }}
+                                        />
+                                    )}
                                 </div>
                             )}
                             <p className="mt-2 text-[11px] font-semibold text-slate-600">
                                 ผ่านแล้ว {summary.passedCount.toLocaleString('th-TH')} วิชา · ได้เกรดแล้ว {summary.gradedCount.toLocaleString('th-TH')} รายการ
                             </p>
                             {summary.pendingCredits > 0 && (
-                                <p className="mt-0.5 text-[11px] font-bold text-brand-800">
-                                    +กำลังลงทะเบียนรอผล {formatCreditNumber(summary.pendingCredits)} นก.
+                                <p className="mt-0.5 text-[11px] font-bold tabular-nums text-indigo-800">
+                                    +รอผล {formatCreditNumber(summary.pendingCredits)} นก. → รวม {formatCreditNumber(summary.projectedCredits)}{summary.requiredCredits > 0 ? `/${formatCreditNumber(summary.requiredCredits)}` : ''} นก.
                                 </p>
                             )}
                         </div>
@@ -376,19 +384,25 @@ export function StudentSubjectsDialog({
                                 )}
                             </p>
                             {summary.compulsoryRequired > 0 && (
-                                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sky-100" aria-hidden="true">
+                                <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-sky-100" aria-hidden="true">
                                     <div
-                                        className={`h-full rounded-full transition-all ${compulsoryComplete ? 'bg-emerald-600' : 'bg-sky-600'}`}
+                                        className={`h-full transition-all ${compulsoryComplete ? 'bg-emerald-600' : 'bg-sky-600'}`}
                                         style={{ width: `${progressPercent(summary.compulsoryEarned, summary.compulsoryRequired)}%` }}
                                     />
+                                    {summary.compulsoryPending > 0 && (
+                                        <div
+                                            className="h-full bg-sky-400/70 transition-all"
+                                            style={{ width: `${Math.max(0, progressPercent(summary.compulsoryProjected, summary.compulsoryRequired) - progressPercent(summary.compulsoryEarned, summary.compulsoryRequired))}%` }}
+                                        />
+                                    )}
                                 </div>
                             )}
                             <p className="mt-2 text-[11px] font-semibold text-slate-600">
                                 ผ่านแล้ว {summary.compulsoryPassedCount.toLocaleString('th-TH')} วิชาบังคับ
                             </p>
                             {summary.compulsoryPending > 0 && (
-                                <p className="mt-0.5 text-[11px] font-bold text-sky-800">
-                                    +ลงทะเบียนรอผล {formatCreditNumber(summary.compulsoryPending)} นก.
+                                <p className="mt-0.5 text-[11px] font-bold tabular-nums text-sky-800">
+                                    +รอผล {formatCreditNumber(summary.compulsoryPending)} นก. → รวม {formatCreditNumber(summary.compulsoryProjected)}{summary.compulsoryRequired > 0 ? `/${formatCreditNumber(summary.compulsoryRequired)}` : ''} นก.
                                 </p>
                             )}
                         </div>
@@ -416,11 +430,17 @@ export function StudentSubjectsDialog({
                                 )}
                             </p>
                             {summary.electiveRequired > 0 && (
-                                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-amber-100" aria-hidden="true">
+                                <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-amber-100" aria-hidden="true">
                                     <div
-                                        className={`h-full rounded-full transition-all ${electiveComplete ? 'bg-emerald-600' : 'bg-amber-500'}`}
+                                        className={`h-full transition-all ${electiveComplete ? 'bg-emerald-600' : 'bg-amber-500'}`}
                                         style={{ width: `${progressPercent(summary.electiveEarned, summary.electiveRequired)}%` }}
                                     />
+                                    {summary.electivePending > 0 && (
+                                        <div
+                                            className="h-full bg-amber-300 transition-all"
+                                            style={{ width: `${Math.max(0, progressPercent(summary.electiveProjected, summary.electiveRequired) - progressPercent(summary.electiveEarned, summary.electiveRequired))}%` }}
+                                        />
+                                    )}
                                 </div>
                             )}
                             <p className="mt-2 text-[11px] font-semibold text-slate-600">
@@ -428,8 +448,8 @@ export function StudentSubjectsDialog({
                                 {summary.transferredCount > 0 ? ` · เทียบโอน ${summary.transferredCount} วิชา` : ''}
                             </p>
                             {summary.electivePending > 0 && (
-                                <p className="mt-0.5 text-[11px] font-bold text-amber-800">
-                                    +ลงทะเบียนรอผล {formatCreditNumber(summary.electivePending)} นก.
+                                <p className="mt-0.5 text-[11px] font-bold tabular-nums text-amber-800">
+                                    +รอผล {formatCreditNumber(summary.electivePending)} นก. → รวม {formatCreditNumber(summary.electiveProjected)}{summary.electiveRequired > 0 ? `/${formatCreditNumber(summary.electiveRequired)}` : ''} นก.
                                 </p>
                             )}
                         </div>
@@ -490,6 +510,71 @@ export function StudentSubjectsDialog({
                             </p>
                         </button>
                     </div>
+
+                    {/* Registered + Pending Credit Projection Banner (Expected Graduation Overview) */}
+                    {(summary.pendingCredits > 0 || reportSource === 'expected-graduates') && (
+                        <div
+                            className="mb-6 rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50/80 via-sky-50/70 to-emerald-50/70 p-4"
+                            aria-label="สรุปหน่วยกิตที่ลงทะเบียนและรอผล"
+                        >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-xs font-black text-indigo-950">
+                                    สรุปหน่วยกิตที่ลงทะเบียนไปแล้วและรอผล {reportSource === 'expected-graduates' ? '(ตรวจคาดว่าจะจบ)' : ''}
+                                </p>
+                                {summary.requiredCredits > 0 && (
+                                    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-black ${
+                                        allCreditsComplete
+                                            ? 'bg-emerald-600 text-white'
+                                            : summary.isProjectedComplete
+                                            ? 'bg-emerald-100 text-emerald-800'
+                                            : 'bg-amber-100 text-amber-900'
+                                    }`}>
+                                        {allCreditsComplete
+                                            ? 'หน่วยกิตผ่านครบเกณฑ์จบแล้ว'
+                                            : summary.isProjectedComplete
+                                            ? 'ลงทะเบียนครบเกณฑ์จบแล้ว (รอผลสอบ)'
+                                            : `ยังขาดอีก ${formatCreditNumber(summary.projectedRemaining)} นก. (บังคับ ${formatCreditNumber(summary.compulsoryProjectedRemaining)} · เลือก ${formatCreditNumber(summary.electiveProjectedRemaining)})`}
+                                    </span>
+                                )}
+                            </div>
+                            <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                                <div className="rounded-xl border border-white/80 bg-white/85 px-3.5 py-2.5">
+                                    <p className="text-[11px] font-bold text-slate-500">เรียนผ่านแล้ว</p>
+                                    <p className="mt-0.5 text-lg font-black tabular-nums text-slate-950">
+                                        {formatCreditNumber(summary.earnedCredits)}{' '}
+                                        <span className="text-xs font-bold text-slate-500">หน่วยกิต</span>
+                                    </p>
+                                    <p className="mt-0.5 text-[11px] font-semibold tabular-nums text-slate-600">
+                                        บังคับ {formatCreditNumber(summary.compulsoryEarned)} · เลือก {formatCreditNumber(summary.electiveEarned)} นก.
+                                    </p>
+                                </div>
+                                <div className="rounded-xl border border-indigo-200/80 bg-white/90 px-3.5 py-2.5">
+                                    <p className="text-[11px] font-bold text-indigo-700">ลงทะเบียนรอผล ({summary.pendingCount} วิชา)</p>
+                                    <p className="mt-0.5 text-lg font-black tabular-nums text-indigo-950">
+                                        +{formatCreditNumber(summary.pendingCredits)}{' '}
+                                        <span className="text-xs font-bold text-indigo-700">หน่วยกิต</span>
+                                    </p>
+                                    <p className="mt-0.5 text-[11px] font-semibold tabular-nums text-slate-600">
+                                        บังคับ {formatCreditNumber(summary.compulsoryPending)} · เลือก {formatCreditNumber(summary.electivePending)} นก.
+                                    </p>
+                                </div>
+                                <div className="rounded-xl border border-emerald-200/80 bg-white/95 px-3.5 py-2.5">
+                                    <p className="text-[11px] font-bold text-emerald-700">รวมลงทะเบียนไปแล้วทั้งหมด (ผ่าน + รอผล)</p>
+                                    <p className="mt-0.5 text-lg font-black tabular-nums text-emerald-950">
+                                        {formatCreditNumber(summary.projectedCredits)}
+                                        {summary.requiredCredits > 0 && (
+                                            <span className="ml-1 text-xs font-bold text-emerald-700">
+                                                / {formatCreditNumber(summary.requiredCredits)} นก.
+                                            </span>
+                                        )}
+                                    </p>
+                                    <p className="mt-0.5 text-[11px] font-semibold tabular-nums text-slate-600">
+                                        บังคับ {formatCreditNumber(summary.compulsoryProjected)}{summary.compulsoryRequired > 0 ? `/${formatCreditNumber(summary.compulsoryRequired)}` : ''} · เลือก {formatCreditNumber(summary.electiveProjected)}{summary.electiveRequired > 0 ? `/${formatCreditNumber(summary.electiveRequired)}` : ''} นก.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    )}
 
                     {/* Primary View Tabs */}
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
