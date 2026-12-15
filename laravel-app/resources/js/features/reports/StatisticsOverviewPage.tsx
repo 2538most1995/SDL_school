@@ -262,6 +262,7 @@ function OverviewStudentListDialog({
     if (!cellInfo) return null;
 
     const students = sortStatisticStudentsByCode(cellInfo.students);
+    const isGraduates = report?.source === 'graduates';
     const isExpectedGraduates = report?.source === 'expected-graduates';
     const showExamStatus = ['expected-graduates', 'nnet-statistics', 'credit-pending'].includes(report?.source ?? '');
     const showBreakdown = (report?.id ?? 0) >= 6;
@@ -302,6 +303,10 @@ function OverviewStudentListDialog({
                     s.group_name || s.group_label || s.group || s.group_id || '',
                     s.gender || 'ไม่ระบุ',
                 ];
+                if (isGraduates) {
+                    const gpaNum = s.gpax !== null && s.gpax !== undefined && Number.isFinite(Number(s.gpax)) ? Number(Number(s.gpax).toFixed(2)) : '-';
+                    row.push(gpaNum);
+                }
                 if (isExpectedGraduates) {
                     row.push(
                         s.credits_earned ?? 0,
@@ -329,6 +334,7 @@ function OverviewStudentListDialog({
                         'ระดับการศึกษา',
                         'กลุ่มเรียน',
                         'เพศ',
+                        ...(isGraduates ? ['เกรดเฉลี่ยรวม (GPA)'] : []),
                         ...(isExpectedGraduates ? [
                             'หน่วยกิตผ่านแล้ว',
                             'บังคับ (ผ่าน)',
@@ -473,6 +479,7 @@ function OverviewStudentListDialog({
                                         <th className="px-4 py-3 text-left">ระดับชั้น</th>
                                         <th className="px-4 py-3 text-left">กลุ่มเรียน</th>
                                         <th className="px-4 py-3 text-center">เพศ</th>
+                                        {isGraduates && <th className="px-4 py-3 text-center">เกรดเฉลี่ยรวม (GPA)</th>}
                                         {isExpectedGraduates && <th className="px-4 py-3 text-left">หน่วยกิต (ผ่าน + รอผล)</th>}
                                         {showExamStatus && <th className="px-4 py-3 text-center">สถานะ N-Net / การสอบ</th>}
                                         <th className="px-4 py-3 text-center">รายวิชา</th>
@@ -498,6 +505,25 @@ function OverviewStudentListDialog({
                                                     {student.gender || 'ไม่ระบุ'}
                                                 </span>
                                             </td>
+                                            {isGraduates && (
+                                                <td className="px-4 py-3 text-center">
+                                                    {student.gpax !== null && student.gpax !== undefined && Number.isFinite(Number(student.gpax)) ? (() => {
+                                                        const value = Number(student.gpax);
+                                                        const toneClass = value >= 3
+                                                            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                                            : value >= 2
+                                                            ? 'border-sky-200 bg-sky-50 text-sky-800'
+                                                            : 'border-amber-200 bg-amber-50 text-amber-800';
+                                                        return (
+                                                            <span className={`inline-flex min-w-12 justify-center rounded-lg border px-2 py-0.5 font-mono text-xs font-black tabular-nums ${toneClass}`}>
+                                                                {value.toFixed(2)}
+                                                            </span>
+                                                        );
+                                                    })() : (
+                                                        <span className="text-xs font-semibold text-slate-400">-</span>
+                                                    )}
+                                                </td>
+                                            )}
                                             {isExpectedGraduates && (
                                                 <td className="px-4 py-3 text-left">
                                                     {student.credits_projected !== undefined ? (() => {

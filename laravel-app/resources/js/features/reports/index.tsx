@@ -45,6 +45,7 @@ type ReportRow = {
     level_id?: number;
     group_label?: string;
     group_code?: string;
+    gpax?: number | null;
     examStatus?: string;
     registeredCount?: number;
     successfulCount?: number;
@@ -135,7 +136,7 @@ const reportConfig: Record<ReportKind, {
         primaryLabel: 'นักศึกษา', secondaryLabel: 'รหัสนักศึกษา', groupLabel: 'ระดับ', metricLabel: 'ภาคเรียนที่จบ',
         endpoint: '/api/v1/reports/graduates',
         activeLabel: 'จบหลักสูตร', activeDetail: 'ยืนยันผลจบแล้ว',
-        demo: { total: 32, active: 32, groups: 3, rows: commonStudents.map((row, index) => ({ ...row, metric: index === 0 ? '2/2568' : '1/2568' })) },
+        demo: { total: 32, active: 32, groups: 3, rows: commonStudents.map((row, index) => ({ ...row, metric: index === 0 ? '2/2568' : '1/2568', gpax: index === 0 ? 3.64 : index === 1 ? 3.12 : 2.85 })) },
     },
     'expected-graduates': {
         title: 'นักศึกษาคาดว่าจะจบ', description: 'ตรวจสอบรายชื่อนักศึกษาที่มีหน่วยกิตผ่านเกณฑ์การจบรวมวิชาที่ลงทะเบียนภาคเรียนปัจจุบัน', category: 'รายงานคาดว่าจะจบ', icon: Certificate,
@@ -672,6 +673,35 @@ export function ReportPage({ kind }: { kind: ReportKind }) {
         ] : [{
             accessorKey: 'metric', header: isAcademicReport && viewMode === 'student' ? (kind === 'registered-subjects' ? 'วิชาลงทะเบียน' : config.metricLabel) : config.metricLabel, size: 170, meta: { compactSize: 84, compactTextAlign: 'center' },
         } as ColumnDef<ReportRow>]),
+        ...(kind === 'graduates' ? [{
+            accessorKey: 'gpax',
+            header: 'เกรดเฉลี่ยรวม (GPA)',
+            size: 165,
+            meta: {
+                compactSize: 80,
+                compactHeader: 'GPA',
+                compactTextAlign: 'center',
+                exportFields: [{ header: 'เกรดเฉลี่ยรวม (GPA)', value: (row: ReportRow) => (row.gpax !== null && row.gpax !== undefined && Number.isFinite(Number(row.gpax)) ? Number(Number(row.gpax).toFixed(2)) : '-') }],
+            },
+            cell: ({ getValue }: { getValue: () => unknown }) => {
+                const raw = getValue();
+                if (raw === null || raw === undefined || !Number.isFinite(Number(raw))) {
+                    return <span className="text-xs font-semibold text-slate-400">-</span>;
+                }
+                const value = Number(raw);
+                return (
+                    <span className={`inline-flex min-w-12 justify-center rounded-lg border px-2 py-0.5 font-mono text-xs font-black tabular-nums ${
+                        value >= 3
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                            : value >= 2
+                            ? 'border-sky-200 bg-sky-50 text-sky-800'
+                            : 'border-amber-200 bg-amber-50 text-amber-800'
+                    }`}>
+                        {value.toFixed(2)}
+                    </span>
+                );
+            },
+        } as ColumnDef<ReportRow>] : []),
         ...(kind === 'expected-graduates' ? [{
             id: 'exam_status',
             header: 'การสอบ N-Net / E-Exam',

@@ -507,6 +507,17 @@ final class StudentApiTest extends TestCase
             ->assertJsonPath('data.rows.1.pending_subjects_count', 2);
     }
 
+    public function test_graduates_report_returns_gpax_sorted_by_student_code(): void
+    {
+        Sanctum::actingAs($this->viewer('admin'));
+
+        $this->getJson('/api/v1/reports/graduates')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.rows')
+            ->assertJsonPath('data.rows.0.student_id', '6650200004')
+            ->assertJsonPath('data.rows.0.gpax', 3.64);
+    }
+
     public function test_reports_are_computed_from_the_same_accessible_dataset(): void
     {
         Sanctum::actingAs($this->viewer('teacher', $this->sena->id, ['SENA-M3-A']));

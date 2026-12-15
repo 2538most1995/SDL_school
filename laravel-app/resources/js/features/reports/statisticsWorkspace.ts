@@ -43,6 +43,7 @@ export type GenericReportRow = {
     completion_status?: string;
     examStatus?: string;
     nnet?: string;
+    gpax?: number | null;
     credits_earned?: number;
     compulsory_earned?: number;
     elective_earned?: number;

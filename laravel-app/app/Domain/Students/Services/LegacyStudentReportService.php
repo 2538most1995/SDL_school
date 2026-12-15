@@ -395,21 +395,37 @@ final readonly class LegacyStudentReportService
 
             $student = $this->identifier($set->student);
             $genderCol = $this->firstExistingColumn($set->student, ['gender', 'sex']);
+            $gpaCol = $this->firstExistingColumn($set->student, ['gpasem', 'gpa']);
             $targetGroup = $this->targetGroupSelect($set, 's');
             $genderSql = $genderCol !== null ? ", s.{$this->identifier($genderCol)} AS gender" : ", '' AS gender";
-            foreach ($this->rows(
+            $gpaSql = $gpaCol !== null ? ", s.{$this->identifier($gpaCol)} AS fallback_gpa" : ", '' AS fallback_gpa";
+            $studentRows = $this->rows(
                 "SELECT s._perf_id10 AS student_code, s.prename, s.name AS first_name,
                         s.surname AS last_name, s.grp_code AS group_code, {$groupName} AS group_name,
-                        s.{$this->identifier($finSemCol)} AS raw_term {$finDateSql} {$genderSql} {$targetGroup}
+                        s.{$this->identifier($finSemCol)} AS raw_term {$finDateSql} {$genderSql} {$gpaSql} {$targetGroup}
                  FROM {$student} s {$join}
                  WHERE ".implode(' AND ', array_filter($conditions)).'
-                 ORDER BY s.name ASC, s.surname ASC, s._perf_id10 ASC',
+                 ORDER BY s._perf_id10 ASC, s.name ASC, s.surname ASC',
                 $bindings,
-            ) as $row) {
+            );
+            $studentCodes = array_values(array_unique(array_filter(array_map(
+                static fn (array $row): string => trim((string) ($row['student_code'] ?? '')),
+                $studentRows,
+            ))));
+            $gpaxByCode = $this->graduateGpaxMap($set, $studentCodes);
+
+            foreach ($studentRows as $row) {
                 $code = trim((string) ($row['student_code'] ?? ''));
                 $term = AcademicTerm::normalize((string) ($row['raw_term'] ?? ''));
                 if ($code === '' || $term === null) {
                     continue;
+                }
+                $gpax = $gpaxByCode[$code] ?? null;
+                if ($gpax === null) {
+                    $fallbackRaw = trim((string) ($row['fallback_gpa'] ?? ''));
+                    if ($fallbackRaw !== '' && is_numeric($fallbackRaw) && (float) $fallbackRaw > 0) {
+                        $gpax = round((float) $fallbackRaw, 2);
+                    }
                 }
                 $genderLabel = $this->resolveGender((string) ($row['gender'] ?? ''), (string) ($row['prename'] ?? ''));
                 $rows[] = [
@@ -425,12 +441,107 @@ final readonly class LegacyStudentReportService
                     'group_label' => $this->groupLabel($row),
                     'gender' => $genderLabel,
                     'target_group_code' => $row['target_group_code'] ?? null,
+                    'gpax' => $gpax,
                     'metric' => 'ภาคเรียน '.$term,
                 ];
             }
         }
 
         return $this->payload($rows, $allTerms, $selectedTerm, static fn (): bool => true);
+    }
+
+    /**
+     * Compute cumulative passing GPAX per graduated student using the same
+     * deduplication and passing-grade rules as the individual transcript view.
+     *
+     * @param  list<string>  $studentCodes
+     * @return array<string, float>
+     */
+    private function graduateGpaxMap(LegacyTableSet $set, array $studentCodes): array
+    {
+        if ($studentCodes === []) {
+            return [];
+        }
+
+        $gradeTable = $this->identifier($set->grade);
+        $subjectTable = $this->identifier($set->subject);
+        $subCreditCol = $this->firstExistingColumn($set->subject, ['sub_credit', 'subcredit', 'credit']);
+        $subNameCol = $this->firstExistingColumn($set->subject, ['sub_name', 'subname', 'name']);
+        $subCreditSql = $subCreditCol !== null ? "sub.{$this->identifier($subCreditCol)} AS subject_credit" : '0 AS subject_credit';
+        $subNameSql = $subNameCol !== null ? "sub.{$this->identifier($subNameCol)} AS subject_name" : "'' AS subject_name";
+
+        $groupedByStudent = [];
+        foreach (array_chunk($studentCodes, 500) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            $gradeRows = $this->rows(
+                "SELECT g._perf_std10 AS student_code,
+                        g._perf_sub AS subject_code,
+                        g._perf_semestry AS raw_term,
+                        g.grade AS grade_value,
+                        {$subCreditSql},
+                        {$subNameSql}
+                 FROM {$gradeTable} g
+                 LEFT JOIN {$subjectTable} sub ON sub._perf_sub = g._perf_sub
+                 WHERE g._perf_std10 IN ({$placeholders})",
+                $chunk,
+            );
+
+            foreach ($gradeRows as $row) {
+                $code = trim((string) ($row['student_code'] ?? ''));
+                $subjectCode = trim((string) ($row['subject_code'] ?? ''));
+                if ($code === '' || $subjectCode === '') {
+                    continue;
+                }
+                $haystack = mb_strtoupper($subjectCode.' '.trim((string) ($row['subject_name'] ?? '')));
+                if (str_contains($haystack, 'N-NET') || str_contains($haystack, 'E-EXAM')) {
+                    continue;
+                }
+                $term = AcademicTerm::normalize((string) ($row['raw_term'] ?? ''))
+                    ?? trim((string) ($row['raw_term'] ?? ''));
+                $groupedByStudent[$code]["{$term}|{$subjectCode}"][] = $row;
+            }
+        }
+
+        $map = [];
+        foreach ($groupedByStudent as $code => $subjectGroups) {
+            $weightedPoints = 0.0;
+            $gradedCredits = 0.0;
+            foreach ($subjectGroups as $attempts) {
+                $hasZero = false;
+                $oneRow = null;
+                $chosen = $attempts[0];
+                $chosenNumeric = is_numeric(trim((string) ($chosen['grade_value'] ?? '')))
+                    ? (float) $chosen['grade_value']
+                    : null;
+
+                foreach ($attempts as $attempt) {
+                    $raw = trim((string) ($attempt['grade_value'] ?? ''));
+                    $numeric = is_numeric($raw) ? (float) $raw : null;
+                    $hasZero = $hasZero || $numeric === 0.0;
+                    if ($numeric === 1.0) {
+                        $oneRow = $attempt;
+                    }
+                    if ($numeric !== null && ($chosenNumeric === null || $numeric > $chosenNumeric)) {
+                        $chosen = $attempt;
+                        $chosenNumeric = $numeric;
+                    }
+                }
+
+                $winner = $hasZero && $oneRow !== null ? $oneRow : $chosen;
+                $rawGrade = trim((string) ($winner['grade_value'] ?? ''));
+                $credits = max(0.0, (float) str_replace(',', '.', trim((string) ($winner['subject_credit'] ?? '0'))));
+                if ($rawGrade !== '' && is_numeric($rawGrade) && (float) $rawGrade >= 1.0 && $credits > 0) {
+                    $weightedPoints += (float) $rawGrade * $credits;
+                    $gradedCredits += $credits;
+                }
+            }
+
+            if ($gradedCredits > 0) {
+                $map[$code] = round($weightedPoints / $gradedCredits, 2);
+            }
+        }
+
+        return $map;
     }
 
     /**

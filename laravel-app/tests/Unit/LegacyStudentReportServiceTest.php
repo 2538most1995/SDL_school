@@ -499,4 +499,102 @@ final class LegacyStudentReportServiceTest extends TestCase
         $this->assertNotNull($studentQuery);
         $this->assertContains('PHS-G01', $studentQuery['bindings']);
     }
+
+    public function test_graduates_report_computes_weighted_gpax_with_remedial_deduplication_and_fallback(): void
+    {
+        $batch = 'import_1700000005_gradgpa';
+        $connection = Mockery::mock(ConnectionInterface::class);
+        $connection->shouldReceive('selectOne')
+            ->once()
+            ->andReturn((object) ['batch_key' => $batch]);
+        $connection->shouldReceive('select')->andReturnUsing(
+            function (string $query) use ($batch): array {
+                return match (true) {
+                    str_contains($query, 'INFORMATION_SCHEMA.TABLES') => array_map(
+                        static fn (string $table): object => (object) ['table_name' => $table],
+                        [
+                            "db_{$batch}_3_student",
+                            "db_{$batch}_3_grade",
+                            "db_{$batch}_3_subject",
+                            "db_{$batch}_1214120000_group",
+                        ],
+                    ),
+                    str_contains($query, 'INFORMATION_SCHEMA.COLUMNS') => [
+                        (object) ['column_name' => 'fin_sem'],
+                        (object) ['column_name' => 'fin_cause'],
+                        (object) ['column_name' => 'fin_date'],
+                        (object) ['column_name' => 'gender'],
+                        (object) ['column_name' => 'gpasem'],
+                        (object) ['column_name' => 'sub_credit'],
+                        (object) ['column_name' => 'sub_name'],
+                    ],
+                    str_contains($query, 'SELECT DISTINCT') => [
+                        (object) ['raw_term' => '69/1'],
+                    ],
+                    str_contains($query, 'SELECT s._perf_id10 AS student_code') => [
+                        (object) [
+                            'student_code' => '6613000230',
+                            'prename' => 'นาย',
+                            'first_name' => 'ธีระธรณ์',
+                            'last_name' => 'ทดสอบ',
+                            'group_code' => 'G-01',
+                            'group_name' => 'สกร.อำเภอเสนา',
+                            'raw_term' => '69/1',
+                            'graduation_date' => '2569-09-30',
+                            'gender' => '1',
+                            'fallback_gpa' => '2.50',
+                        ],
+                        (object) [
+                            'student_code' => '6723000212',
+                            'prename' => 'นาย',
+                            'first_name' => 'ธนชัย',
+                            'last_name' => 'ทดสอบ',
+                            'group_code' => 'G-01',
+                            'group_name' => 'สกร.อำเภอเสนา',
+                            'raw_term' => '69/1',
+                            'graduation_date' => '2569-09-30',
+                            'gender' => '1',
+                            'fallback_gpa' => '3.25',
+                        ],
+                        (object) [
+                            'student_code' => '6823000608',
+                            'prename' => 'นางสาว',
+                            'first_name' => 'กรกนก',
+                            'last_name' => 'ทดสอบ',
+                            'group_code' => 'G-01',
+                            'group_name' => 'สกร.อำเภอเสนา',
+                            'raw_term' => '69/1',
+                            'graduation_date' => '2569-09-30',
+                            'gender' => '2',
+                            'fallback_gpa' => '',
+                        ],
+                    ],
+                    str_contains($query, 'SELECT g._perf_std10 AS student_code') => [
+                        // Student 6613000230: 3.5*5 + 4.0*3 + 1.0*2 (remedial pair 0+1 -> 1.0) = 31.5 / 10 = 3.15
+                        (object) ['student_code' => '6613000230', 'subject_code' => 'พท31001', 'raw_term' => '68/2', 'grade_value' => '3.5', 'subject_credit' => '5', 'subject_name' => 'ภาษาไทย'],
+                        (object) ['student_code' => '6613000230', 'subject_code' => 'สค31001', 'raw_term' => '68/2', 'grade_value' => '4', 'subject_credit' => '3', 'subject_name' => 'สังคมศึกษา'],
+                        (object) ['student_code' => '6613000230', 'subject_code' => 'อช31001', 'raw_term' => '69/1', 'grade_value' => '0', 'subject_credit' => '2', 'subject_name' => 'อาชีพ'],
+                        (object) ['student_code' => '6613000230', 'subject_code' => 'อช31001', 'raw_term' => '69/1', 'grade_value' => '1', 'subject_credit' => '2', 'subject_name' => 'อาชีพ'],
+                        (object) ['student_code' => '6613000230', 'subject_code' => 'N-NET', 'raw_term' => '69/1', 'grade_value' => '4', 'subject_credit' => '5', 'subject_name' => 'N-NET'],
+                    ],
+                    default => [],
+                };
+            },
+        );
+
+        $database = Mockery::mock(DatabaseManager::class);
+        $database->shouldReceive('connection')->andReturn($connection);
+        $service = new LegacyStudentReportService($database);
+        $admin = new User(['role' => 'admin', 'district_id' => 1]);
+
+        $result = $service->graduates($admin, 1, ['term' => '1/2569']);
+
+        $this->assertCount(3, $result['rows']);
+        $this->assertSame('6613000230', $result['rows'][0]['student_id']);
+        $this->assertSame(3.15, $result['rows'][0]['gpax']);
+        $this->assertSame('6723000212', $result['rows'][1]['student_id']);
+        $this->assertSame(3.25, $result['rows'][1]['gpax']);
+        $this->assertSame('6823000608', $result['rows'][2]['student_id']);
+        $this->assertNull($result['rows'][2]['gpax']);
+    }
 }

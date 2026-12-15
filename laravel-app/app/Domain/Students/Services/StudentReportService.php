@@ -192,9 +192,11 @@ final readonly class StudentReportService
             'group_code' => $student->groupCode,
             'group_label' => $student->groupName,
             'gender' => (string) ($student->demographics['gender'] ?? 'ไม่ระบุ'),
+            'gpax' => $student->gpax > 0 ? round($student->gpax, 2) : null,
             'metric' => $student->currentTerm,
             'level_id' => $student->level,
         ], $students);
+        usort($rows, static fn (array $left, array $right): int => strnatcasecmp((string) ($left['student_id'] ?? ''), (string) ($right['student_id'] ?? '')));
 
         return [
             'total' => count($rows),
