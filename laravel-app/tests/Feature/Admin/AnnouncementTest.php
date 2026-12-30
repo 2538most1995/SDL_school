@@ -263,6 +263,35 @@ final class AnnouncementTest extends TestCase
             ->assertHeader('Content-Type', 'image/jpeg');
     }
 
+    public function test_admin_can_edit_an_announcement_using_multipart_post_with_method_override(): void
+    {
+        Storage::fake('local');
+        Sanctum::actingAs($this->admin);
+
+        $id = $this->postJson('/api/v1/admin/announcements', [
+            'title' => 'ประกาศเดิม',
+            'message' => 'ข้อความเดิม',
+            'is_active' => false,
+        ])->assertCreated()->json('data.id');
+
+        $this->post("/api/v1/admin/announcements/{$id}", [
+            '_method' => 'PATCH',
+            'title' => 'ประกาศฉบับแก้ไข',
+            'message' => 'ข้อความใหม่',
+            'is_active' => '1',
+            'show_exam_link' => '1',
+            'image' => UploadedFile::fake()->image('banner.jpg', 800, 400),
+        ], ['Accept' => 'application/json', 'Content-Type' => 'multipart/form-data'])
+            ->assertOk()
+            ->assertJsonPath('data.title', 'ประกาศฉบับแก้ไข')
+            ->assertJsonPath('data.show_exam_link', true);
+
+        $announcement = Announcement::query()->findOrFail($id);
+        $this->assertSame('ข้อความใหม่', $announcement->message);
+        $this->assertTrue($announcement->is_active);
+        Storage::disk('local')->assertExists($announcement->image_path);
+    }
+
     public function test_admin_can_create_announcement_with_exam_link(): void
     {
         Sanctum::actingAs($this->admin);

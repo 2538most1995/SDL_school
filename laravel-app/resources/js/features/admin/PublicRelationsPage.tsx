@@ -1,3 +1,4 @@
+import { AdminDialog } from './AdminDialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
     Eye,
@@ -236,47 +237,45 @@ export function AdminPublicRelationsPage() {
             </Panel>
 
             {editing && (
-                <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-slate-950/55 p-3 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="public-relations-editor-title" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditing(null); }}>
-                    <section className="my-auto w-full max-w-3xl overflow-hidden rounded-3xl border border-white/70 bg-white shadow-2xl">
-                        <header className="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-sky-50 to-emerald-50 px-5 py-4 sm:px-6">
+                <AdminDialog titleId="public-relations-editor-title" onClose={() => setEditing(null)} className="my-auto w-full max-w-3xl overflow-hidden rounded-3xl border border-white/70 bg-white shadow-2xl">
+                    <header className="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-sky-50 to-emerald-50 px-5 py-4 sm:px-6">
+                        <div>
+                            <h2 id="public-relations-editor-title" className="text-xl font-black text-slate-950">{editing === 'new' ? 'เพิ่มข่าวประชาสัมพันธ์' : 'แก้ไขข่าวประชาสัมพันธ์'}</h2>
+                            <p className="mt-1 text-sm leading-6 text-slate-500">คำอธิบายจะแสดงแบบข้อความธรรมดาเพื่อความปลอดภัย</p>
+                        </div>
+                        <button type="button" onClick={() => setEditing(null)} className="grid size-9 shrink-0 place-items-center rounded-full bg-white text-slate-500 shadow-sm hover:text-slate-950" aria-label="ปิด"><X size={18} weight="bold" /></button>
+                    </header>
+                    <form onSubmit={submit} className="max-h-[80vh] overflow-y-auto p-5 sm:p-6">
+                        <div className="grid gap-4">
+                            <Field label="หัวข้อข่าว"><input required maxLength={180} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} className={inputClass} placeholder="เช่น เปิดรับสมัครนักศึกษาใหม่" autoFocus /></Field>
+                            <Field label="คำอธิบาย" hint={`${draft.description.length.toLocaleString('th-TH')} / 8,000 ตัวอักษร`}><textarea required maxLength={8000} rows={7} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm leading-6 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-100" placeholder="ระบุรายละเอียดข่าวที่ต้องการประชาสัมพันธ์" /></Field>
+
                             <div>
-                                <h2 id="public-relations-editor-title" className="text-xl font-black text-slate-950">{editing === 'new' ? 'เพิ่มข่าวประชาสัมพันธ์' : 'แก้ไขข่าวประชาสัมพันธ์'}</h2>
-                                <p className="mt-1 text-sm leading-6 text-slate-500">คำอธิบายจะแสดงแบบข้อความธรรมดาเพื่อความปลอดภัย</p>
+                                <span className="mb-1.5 block text-sm font-bold text-slate-700">รูปประกอบข่าว</span>
+                                {previewUrl ? (
+                                    <div className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+                                        <img src={previewUrl} alt="ตัวอย่างรูปประกอบข่าว" className="aspect-[16/9] w-full object-cover" />
+                                        <button type="button" onClick={clearImage} className="absolute right-2 top-2 grid size-9 place-items-center rounded-full bg-slate-950/70 text-white" aria-label="ลบรูปภาพ"><X size={15} weight="bold" /></button>
+                                    </div>
+                                ) : (
+                                    <button type="button" onClick={() => imageInputRef.current?.click()} className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-10 text-sm font-bold text-slate-500 transition hover:border-sky-400 hover:text-sky-700"><UploadSimple size={21} weight="bold" /> อัปโหลดรูปประกอบ</button>
+                                )}
+                                <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => selectImage(event.target.files)} className="hidden" />
+                                <span className="mt-1.5 block text-xs leading-5 text-slate-500">JPG, PNG หรือ WebP ขนาด 320×180 px ขึ้นไป และไม่เกิน 5 MB</span>
                             </div>
-                            <button type="button" onClick={() => setEditing(null)} className="grid size-9 shrink-0 place-items-center rounded-full bg-white text-slate-500 shadow-sm hover:text-slate-950" aria-label="ปิด"><X size={18} weight="bold" /></button>
-                        </header>
-                        <form onSubmit={submit} className="max-h-[80vh] overflow-y-auto p-5 sm:p-6">
-                            <div className="grid gap-4">
-                                <Field label="หัวข้อข่าว"><input required maxLength={180} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} className={inputClass} placeholder="เช่น เปิดรับสมัครนักศึกษาใหม่" autoFocus /></Field>
-                                <Field label="คำอธิบาย" hint={`${draft.description.length.toLocaleString('th-TH')} / 8,000 ตัวอักษร`}><textarea required maxLength={8000} rows={7} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm leading-6 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-100" placeholder="ระบุรายละเอียดข่าวที่ต้องการประชาสัมพันธ์" /></Field>
 
-                                <div>
-                                    <span className="mb-1.5 block text-sm font-bold text-slate-700">รูปประกอบข่าว</span>
-                                    {previewUrl ? (
-                                        <div className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
-                                            <img src={previewUrl} alt="ตัวอย่างรูปประกอบข่าว" className="aspect-[16/9] w-full object-cover" />
-                                            <button type="button" onClick={clearImage} className="absolute right-2 top-2 grid size-9 place-items-center rounded-full bg-slate-950/70 text-white" aria-label="ลบรูปภาพ"><X size={15} weight="bold" /></button>
-                                        </div>
-                                    ) : (
-                                        <button type="button" onClick={() => imageInputRef.current?.click()} className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-10 text-sm font-bold text-slate-500 transition hover:border-sky-400 hover:text-sky-700"><UploadSimple size={21} weight="bold" /> อัปโหลดรูปประกอบ</button>
-                                    )}
-                                    <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => selectImage(event.target.files)} className="hidden" />
-                                    <span className="mt-1.5 block text-xs leading-5 text-slate-500">JPG, PNG หรือ WebP ขนาด 320×180 px ขึ้นไป และไม่เกิน 5 MB</span>
-                                </div>
-
-                                <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-                                    <input type="checkbox" checked={draft.isPublished} onChange={(event) => setDraft({ ...draft, isPublished: event.target.checked })} className="mt-0.5 size-5 accent-emerald-700" />
-                                    <span><strong className="block text-sm text-slate-900">เผยแพร่ให้นักศึกษาเห็นทันที</strong><span className="mt-0.5 block text-xs leading-5 text-slate-600">หากยังเตรียมเนื้อหาไม่เสร็จ ให้ปิดตัวเลือกนี้เพื่อบันทึกเป็นฉบับร่าง</span></span>
-                                </label>
-                                {save.error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-800">{save.error.message}</p>}
-                            </div>
-                            <div className="mt-6 flex justify-end gap-2 border-t border-slate-100 pt-5">
-                                <button type="button" onClick={() => setEditing(null)} className={secondaryButton}>ยกเลิก</button>
-                                <button type="submit" disabled={save.isPending} className={primaryButton}><FloppyDisk size={17} weight="bold" /> {save.isPending ? 'กำลังบันทึก' : 'บันทึกข่าว'}</button>
-                            </div>
-                        </form>
-                    </section>
-                </div>
+                            <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+                                <input type="checkbox" checked={draft.isPublished} onChange={(event) => setDraft({ ...draft, isPublished: event.target.checked })} className="mt-0.5 size-5 accent-emerald-700" />
+                                <span><strong className="block text-sm text-slate-900">เผยแพร่ให้นักศึกษาเห็นทันที</strong><span className="mt-0.5 block text-xs leading-5 text-slate-600">หากยังเตรียมเนื้อหาไม่เสร็จ ให้ปิดตัวเลือกนี้เพื่อบันทึกเป็นฉบับร่าง</span></span>
+                            </label>
+                            {save.error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-800">{save.error.message}</p>}
+                        </div>
+                        <div className="mt-6 flex justify-end gap-2 border-t border-slate-100 pt-5">
+                            <button type="button" onClick={() => setEditing(null)} className={secondaryButton}>ยกเลิก</button>
+                            <button type="submit" disabled={save.isPending} className={primaryButton}><FloppyDisk size={17} weight="bold" /> {save.isPending ? 'กำลังบันทึก' : 'บันทึกข่าว'}</button>
+                        </div>
+                    </form>
+                </AdminDialog>
             )}
         </div>
     );

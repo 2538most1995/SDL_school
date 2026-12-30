@@ -3,7 +3,6 @@
 namespace App\Domain\Students\Services;
 
 use App\Domain\Students\Models\Student;
-use App\Domain\Students\Repositories\StudentRepository;
 use App\Domain\Students\Support\CurriculumCatalog;
 use App\Models\District;
 use App\Models\User;
@@ -96,7 +95,7 @@ final readonly class CourseRegistrationExportService
         $addrParts = $this->parseAddress((string) $st['address']);
         $name = (string) ($info['name'] ?? $st['name']);
         $phone = (string) ($info['phone'] ?? $st['phone']);
-        
+
         $facebook = trim((string) ($info['facebook'] ?? $st['facebook']));
         if ($facebook === '' || $facebook === '&nbsp;') {
             $facebook = '-';
@@ -293,6 +292,7 @@ final readonly class CourseRegistrationExportService
                 ->get()
                 ->first(static function (User $u) use ($groupCode): bool {
                     $groups = (array) ($u->assigned_groups ?? []);
+
                     return in_array($groupCode, $groups, true);
                 });
 

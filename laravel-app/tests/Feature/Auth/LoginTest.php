@@ -14,6 +14,12 @@ class LoginTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_the_login_page_has_a_distinct_document_title(): void
+    {
+        $this->get('/')->assertOk()->assertSee('<title>SDL School</title>', false);
+        $this->get('/login')->assertOk()->assertSee('<title>เข้าสู่ระบบ | SDL School</title>', false);
+    }
+
     public function test_login_page_detects_the_application_subdirectory_from_the_request(): void
     {
         config()->set('app.url', 'https://school.example.test');

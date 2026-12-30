@@ -33,9 +33,8 @@ final class ProcessLegacyZipImport implements ShouldQueue
 
     public function handle(LegacyZipImportService $importer): void
     {
-        $this->updateStatus('processing', 'กำลังตรวจสอบไฟล์ ZIP', 2);
-
         try {
+            $this->updateStatus('processing', 'กำลังตรวจสอบไฟล์ ZIP', 2);
             $absolutePath = Storage::disk('local')->path($this->stagingPath);
             if (! is_file($absolutePath)) {
                 throw new \RuntimeException('ไม่พบไฟล์รอนำเข้า');
@@ -49,14 +48,17 @@ final class ProcessLegacyZipImport implements ShouldQueue
                 $this->ipAddress,
                 fn (string $message, int $progress, array $metrics = []) => $this->updateStatus('processing', $message, $progress, $metrics),
             );
-            $this->updateStatus('completed', 'นำเข้าและเปิดใช้ชุดข้อมูลใหม่เรียบร้อยแล้ว', 100, ['result' => $result]);
         } catch (Throwable $exception) {
             report($exception);
-            $msg = 'นำเข้าข้อมูลไม่สำเร็จ: '.$exception->getMessage();
-            $this->updateStatus('failed', $msg, 100);
+            $this->updateStatus('failed', 'นำเข้าข้อมูลไม่สำเร็จ กรุณาตรวจไฟล์หรือติดต่อผู้ดูแลระบบก่อนส่งซ้ำ', 100);
+
+            return;
         } finally {
             Storage::disk('local')->delete($this->stagingPath);
         }
+
+        // A notification failure must never relabel an already committed batch as failed.
+        $this->updateStatus('completed', 'นำเข้าและเปิดใช้ชุดข้อมูลใหม่เรียบร้อยแล้ว', 100, ['result' => $result]);
     }
 
     /** @param array<string, mixed> $extra */
@@ -66,6 +68,7 @@ final class ProcessLegacyZipImport implements ShouldQueue
         Cache::put(self::cacheKey($this->jobId), [
             'job_id' => $this->jobId,
             'district_id' => $this->districtId,
+            'actor_id' => $this->userId,
             'status' => $status,
             'message' => $message,
             'progress' => max(0, min(100, $progress)),
@@ -78,6 +81,11 @@ final class ProcessLegacyZipImport implements ShouldQueue
     public static function cacheKey(string $jobId): string
     {
         return 'legacy-import-job:'.$jobId;
+    }
+
+    public static function latestKey(int $districtId, int $userId): string
+    {
+        return 'legacy-import-latest:'.$districtId.':'.$userId;
     }
 
     public static function kickCacheKey(string $jobId): string

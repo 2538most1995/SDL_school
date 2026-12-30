@@ -46,7 +46,7 @@ export function LandingPage() {
                     <Brand branding={branding.data} />
                     <Link
                         to="/login"
-                        className="whitespace-nowrap rounded-xl border border-white/35 bg-white/10 px-5 py-2.5 text-sm font-bold text-white backdrop-blur-sm transition-colors hover:bg-white/20 active:scale-[0.97]"
+                        className="whitespace-nowrap rounded-xl border border-white/60 bg-blue-950 px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white active:scale-[0.97]"
                     >
                         เข้าสู่ระบบ
                     </Link>

@@ -166,7 +166,7 @@ final class CurriculumCatalog
             }
         }
 
-        return 'ศูนย์ส่งเสริมการเรียนรู้ระดับอำเภอ' . $name;
+        return 'ศูนย์ส่งเสริมการเรียนรู้ระดับอำเภอ'.$name;
     }
 
     public static function resolveGroupSubdistrict(?string $groupName, ?string $groupCode = null): string
@@ -235,7 +235,7 @@ final class CurriculumCatalog
         }
 
         if (str_contains($name, 'สุธาทิพย์')) {
-            return 'นางสาว' . $name;
+            return 'นางสาว'.$name;
         }
 
         return $name;

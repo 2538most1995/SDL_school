@@ -2,6 +2,9 @@
 
 namespace Tests\Feature\Students;
 
+use App\Domain\Students\Models\Grade;
+use App\Domain\Students\Models\KpchActivity;
+use App\Domain\Students\Models\RegisteredSubject;
 use App\Domain\Students\Models\Student;
 use App\Domain\Students\Repositories\DemoStudentRepository;
 use App\Domain\Students\Repositories\StudentProfileRepository;
@@ -419,16 +422,16 @@ final class StudentApiTest extends TestCase
         $repository = \Mockery::mock(StudentRepository::class);
         $repository->shouldReceive('students')->with([$this->sena->id])->andReturn([$student]);
         $repository->shouldReceive('subjectsFor')->with($student)->andReturn([
-            new \App\Domain\Students\Models\RegisteredSubject($student->code, 'พค11001', 'คณิตศาสตร์', 3.0, 'compulsory', '2/2569', 'registered', false, null, false),
-            new \App\Domain\Students\Models\RegisteredSubject($student->code, 'สค12025', 'ประวัติศาสตร์ชาติไทย', 2.0, 'elective', '2/2569', 'registered', false, null, false),
-            new \App\Domain\Students\Models\RegisteredSubject($student->code, 'พค11001', 'คณิตศาสตร์', 3.0, 'compulsory', '2/2568', 'passed', false, '3', true),
-            new \App\Domain\Students\Models\RegisteredSubject($student->code, 'พค11001', 'คณิตศาสตร์', 3.0, 'compulsory', '1/2568', 'needs_improvement', false, '0', true),
-            new \App\Domain\Students\Models\RegisteredSubject($student->code, 'พท11001', 'ภาษาไทย', 3.0, 'compulsory', '1/2568', 'transferred', true, null, false),
-            new \App\Domain\Students\Models\RegisteredSubject($student->code, 'อช11001', 'ช่องทางการเข้าสู่อาชีพ', 2.0, 'elective', '1/2568', 'passed', false, 'ผ', true),
+            new RegisteredSubject($student->code, 'พค11001', 'คณิตศาสตร์', 3.0, 'compulsory', '2/2569', 'registered', false, null, false),
+            new RegisteredSubject($student->code, 'สค12025', 'ประวัติศาสตร์ชาติไทย', 2.0, 'elective', '2/2569', 'registered', false, null, false),
+            new RegisteredSubject($student->code, 'พค11001', 'คณิตศาสตร์', 3.0, 'compulsory', '2/2568', 'passed', false, '3', true),
+            new RegisteredSubject($student->code, 'พค11001', 'คณิตศาสตร์', 3.0, 'compulsory', '1/2568', 'needs_improvement', false, '0', true),
+            new RegisteredSubject($student->code, 'พท11001', 'ภาษาไทย', 3.0, 'compulsory', '1/2568', 'transferred', true, null, false),
+            new RegisteredSubject($student->code, 'อช11001', 'ช่องทางการเข้าสู่อาชีพ', 2.0, 'elective', '1/2568', 'passed', false, 'ผ', true),
         ]);
         $repository->shouldReceive('kpchFor')->with($student)->andReturn([
-            new \App\Domain\Students\Models\KpchActivity($student->code, 'k1', 'จิตอาสา', '1/2568', 80.0, 'activity', null),
-            new \App\Domain\Students\Models\KpchActivity($student->code, 'k2', 'เทียบโอน กพช.', '2/2568', 120.0, 'transfer', null),
+            new KpchActivity($student->code, 'k1', 'จิตอาสา', '1/2568', 80.0, 'activity', null),
+            new KpchActivity($student->code, 'k2', 'เทียบโอน กพช.', '2/2568', 120.0, 'transfer', null),
         ]);
         $this->app->instance(StudentRepository::class, $repository);
         Sanctum::actingAs($this->viewer('admin'));
@@ -471,15 +474,15 @@ final class StudentApiTest extends TestCase
         $repository->shouldReceive('students')->with([$this->sena->id])->andReturn([$studentLaterCode, $studentEarlierCode]);
         $repository->shouldReceive('gradesForMany')->andReturn([
             "{$this->sena->id}|1|{$studentLaterCode->code}" => [
-                new \App\Domain\Students\Models\Grade($studentLaterCode->code, 'C1', 'วิชาบังคับเดิม', 30.0, 'compulsory', '1/2569', '3.0'),
-                new \App\Domain\Students\Models\Grade($studentLaterCode->code, 'E1', 'วิชาเลือกเดิม', 8.0, 'elective', '1/2569', '3.5'),
-                new \App\Domain\Students\Models\Grade($studentLaterCode->code, 'C2', 'วิชาบังคับรอผล', 6.0, 'compulsory', '2/2569', null),
-                new \App\Domain\Students\Models\Grade($studentLaterCode->code, 'E2', 'วิชาเลือกรอผล', 4.0, 'elective', '2/2569', null),
+                new Grade($studentLaterCode->code, 'C1', 'วิชาบังคับเดิม', 30.0, 'compulsory', '1/2569', '3.0'),
+                new Grade($studentLaterCode->code, 'E1', 'วิชาเลือกเดิม', 8.0, 'elective', '1/2569', '3.5'),
+                new Grade($studentLaterCode->code, 'C2', 'วิชาบังคับรอผล', 6.0, 'compulsory', '2/2569', null),
+                new Grade($studentLaterCode->code, 'E2', 'วิชาเลือกรอผล', 4.0, 'elective', '2/2569', null),
             ],
             "{$this->sena->id}|1|{$studentEarlierCode->code}" => [
-                new \App\Domain\Students\Models\Grade($studentEarlierCode->code, 'C1', 'วิชาบังคับเดิม', 36.0, 'compulsory', '1/2569', '4.0'),
-                new \App\Domain\Students\Models\Grade($studentEarlierCode->code, 'E1', 'วิชาเลือกเดิม', 10.0, 'elective', '1/2569', '3.0'),
-                new \App\Domain\Students\Models\Grade($studentEarlierCode->code, 'E2', 'วิชาเลือกรอผล', 2.0, 'elective', '2/2569', null),
+                new Grade($studentEarlierCode->code, 'C1', 'วิชาบังคับเดิม', 36.0, 'compulsory', '1/2569', '4.0'),
+                new Grade($studentEarlierCode->code, 'E1', 'วิชาเลือกเดิม', 10.0, 'elective', '1/2569', '3.0'),
+                new Grade($studentEarlierCode->code, 'E2', 'วิชาเลือกรอผล', 2.0, 'elective', '2/2569', null),
             ],
         ]);
         $this->app->instance(StudentRepository::class, $repository);

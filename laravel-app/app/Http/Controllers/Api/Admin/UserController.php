@@ -31,16 +31,23 @@ final class UserController extends Controller
         $filters = $request->validate([
             'role' => ['nullable', Rule::in(['student', 'teacher', 'admin', 'super_admin'])],
             'search' => ['nullable', 'string', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:1000'],
         ]);
         if (! (bool) config('system_data.enabled')) {
+            $counts = array_count_values(array_column($demo->users(), 'role'));
+            $matches = $demo->users($filters['role'] ?? null, $filters['search'] ?? null);
+            $pagination = $this->pagination($filters, count($matches));
             $items = array_map(static function (array $item): array {
                 [$firstName, $lastName] = array_pad(explode(' ', (string) $item['display_name'], 2), 2, '');
 
                 return [...$item, 'first_name' => $firstName, 'last_name' => $lastName, 'assigned_groups' => $item['group'] ? [$item['group']] : [], 'can_edit' => false, 'can_delete' => false];
-            }, $demo->users($filters['role'] ?? null, $filters['search'] ?? null));
+            }, array_slice($matches, ($pagination['current_page'] - 1) * $pagination['per_page'], $pagination['per_page']));
 
             return response()->json(['data' => $items, 'meta' => [
-                ...DemoResponseMeta::collection(count($items), $filters),
+                ...DemoResponseMeta::collection(count($matches), $filters),
+                'pagination' => $pagination,
+                'summary' => $this->summary($counts),
                 'read_only' => true,
                 'allowed_roles' => ['teacher', 'admin'],
                 'available_groups' => [],
@@ -51,7 +58,6 @@ final class UserController extends Controller
         $availableGroups = $this->availableGroups($districtId);
         $groupNames = collect($availableGroups)->pluck('label', 'code')->all();
         $query = $this->userDirectoryConnection()->table('users as user')
-            ->leftJoin('districts as district', 'district.id', '=', 'user.district_id')
             ->whereIn('user.role', ['student', 'teacher', 'admin', 'super_admin'])
             ->where(function (Builder $scope) use ($districtId, $viewer): void {
                 $scope->where('user.district_id', $districtId);
@@ -60,21 +66,27 @@ final class UserController extends Controller
                 }
             });
 
+        // The tiles cover the entire authorized directory, independent of the table filters.
+        $counts = (clone $query)->select('user.role')->selectRaw('COUNT(*) AS aggregate')
+            ->groupBy('user.role')->pluck('aggregate', 'role')->all();
+        $total = array_sum($counts);
         if (isset($filters['role'])) {
             $query->where('user.role', $filters['role']);
+            $total = (int) ($counts[$filters['role']] ?? 0);
         }
         if (filled($filters['search'] ?? null)) {
-            $needle = '%'.trim((string) $filters['search']).'%';
-            $query->where(fn (Builder $part) => $part
-                ->where('user.username', 'like', $needle)
-                ->orWhere('user.first_name', 'like', $needle)
-                ->orWhere('user.last_name', 'like', $needle));
+            $this->filterDirectory($query, trim($filters['search']), $groupNames);
+            $total = (clone $query)->count();
         }
 
-        $items = $query->select([
-            'user.id', 'user.username', 'user.first_name', 'user.last_name', 'user.role',
-            'user.district_id', 'user.assigned_groups', 'user.created_at', 'district.name as district_name',
-        ])->orderBy('user.role')->orderBy('user.first_name')->limit(500)->get()
+        $pagination = $this->pagination($filters, $total);
+        $items = $query->leftJoin('districts as district', 'district.id', '=', 'user.district_id')
+            ->select([
+                'user.id', 'user.username', 'user.first_name', 'user.last_name', 'user.role',
+                'user.district_id', 'user.assigned_groups', 'user.disabled_at', 'district.name as district_name',
+            ])
+            ->orderBy('user.role')->orderBy('user.first_name')->orderBy('user.id')
+            ->forPage($pagination['current_page'], $pagination['per_page'])->get()
             ->map(fn (object $row): array => $this->payload($row, $viewer->role === 'super_admin' || $row->role !== 'super_admin', $groupNames))
             ->values()->all();
 
@@ -82,11 +94,67 @@ final class UserController extends Controller
             'source' => 'system_database',
             'read_only' => ! $this->writeEnabled(),
             'district_id' => $districtId,
+            'pagination' => $pagination,
+            'summary' => $this->summary($counts),
             'allowed_roles' => $viewer->role === 'super_admin'
                 ? ['student', 'teacher', 'admin', 'super_admin']
                 : ['student', 'teacher', 'admin'],
             'available_groups' => $availableGroups,
         ]]);
+    }
+
+    private function pagination(array $filters, int $total): array
+    {
+        $perPage = (int) ($filters['per_page'] ?? 25);
+        $last = max(1, (int) ceil($total / $perPage));
+        $page = min($last, (int) ($filters['page'] ?? 1));
+
+        return [
+            'page' => $page, 'current_page' => $page, 'last_page' => $last,
+            'per_page' => $perPage, 'total' => $total,
+            'from' => $total === 0 ? null : ($page - 1) * $perPage + 1,
+            'to' => $total === 0 ? null : min($page * $perPage, $total),
+        ];
+    }
+
+    private function summary(array $counts): array
+    {
+        return [
+            'total' => array_sum($counts),
+            'teachers' => (int) ($counts['teacher'] ?? 0),
+            'admins' => (int) ($counts['admin'] ?? 0) + (int) ($counts['super_admin'] ?? 0),
+        ];
+    }
+
+    private function filterDirectory(Builder $query, string $search, array $groupNames): void
+    {
+        $pattern = '%'.strtr(mb_strtolower($search), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+        $sqlite = $query->getConnection()->getDriverName() === 'sqlite';
+        $fullName = $sqlite
+            ? "COALESCE(user.first_name, '') || ' ' || COALESCE(user.last_name, '')"
+            : "CONCAT_WS(' ', user.first_name, user.last_name)";
+        $groupCodes = array_keys(array_filter($groupNames, fn (string $label): bool => mb_stripos($label, $search) !== false));
+
+        $query->where(function (Builder $part) use ($pattern, $fullName, $groupCodes, $sqlite): void {
+            $part->whereRaw("LOWER(user.username) LIKE ? ESCAPE '!'", [$pattern])
+                ->orWhereRaw("LOWER({$fullName}) LIKE ? ESCAPE '!'", [$pattern]);
+
+            // Match individual assigned codes as well as their current district labels.
+            if ($sqlite) {
+                $part->orWhereExists(function (Builder $groups) use ($pattern, $groupCodes): void {
+                    $groups->selectRaw('1')->fromRaw('json_each(user.assigned_groups)')
+                        ->whereRaw("LOWER(value) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereIn('value', array_map('strval', $groupCodes));
+                });
+
+                return;
+            }
+
+            $part->orWhereRaw("JSON_SEARCH(LOWER(user.assigned_groups), 'one', ?, '!') IS NOT NULL", [$pattern]);
+            foreach ($groupCodes as $code) {
+                $part->orWhereJsonContains('user.assigned_groups', (string) $code);
+            }
+        });
     }
 
     public function store(Request $request): JsonResponse
@@ -292,7 +360,7 @@ final class UserController extends Controller
             'assigned_groups' => $groups,
             'assigned_group_names' => array_map(static fn (string $code): string => (string) ($groupNames[$code] ?? $code), $groups),
             'group' => implode(', ', array_map(static fn (string $code): string => (string) ($groupNames[$code] ?? $code), $groups)) ?: null,
-            'status' => 'active',
+            'status' => $row->disabled_at === null ? 'active' : 'disabled',
             'can_edit' => $canEdit,
             'can_delete' => $canEdit && $this->writeEnabled() && $row->role === 'teacher',
         ];

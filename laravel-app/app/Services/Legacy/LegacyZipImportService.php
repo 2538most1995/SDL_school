@@ -51,6 +51,7 @@ final class LegacyZipImportService
         $extractPath = $extractRoot.DIRECTORY_SEPARATOR.$batchKey;
         $this->createdTables = [];
         $lockName = null;
+        $registered = false;
 
         try {
             $this->reportProgress($progress, 'กำลังคัดลอกไฟล์ ZIP เข้าพื้นที่ปลอดภัย', 5);
@@ -120,6 +121,7 @@ final class LegacyZipImportService
 
                 return [$id, $counts];
             });
+            $registered = true;
             $replacement = ['removed_count' => 0, 'removed_batch_keys' => [], 'warnings' => []];
             try {
                 $this->reportProgress($progress, 'กำลังลบชุดข้อมูลเดิมของอำเภอ', 96);
@@ -168,10 +170,14 @@ final class LegacyZipImportService
                 'validation_summary' => $summary,
             ];
         } catch (Throwable $exception) {
-            $this->dropCreatedTables();
-            $this->removeTree($extractPath);
-            if (is_file($zipPath)) {
-                @unlink($zipPath);
+            // Once registered, the new tables and files are authoritative. Cleanup is
+            // only valid for staging, even if a later notification or audit fails.
+            if (! $registered) {
+                $this->dropCreatedTables();
+                $this->removeTree($extractPath);
+                if (is_file($zipPath)) {
+                    @unlink($zipPath);
+                }
             }
             report($exception);
             throw new RuntimeException('นำเข้าข้อมูลไม่สำเร็จ: '.$exception->getMessage(), 0, $exception);
@@ -493,7 +499,12 @@ final class LegacyZipImportService
     private function reportProgress(?callable $progress, string $message, int $percentage, array $metrics = []): void
     {
         if ($progress !== null) {
-            $progress($message, max(0, min(100, $percentage)), $metrics);
+            try {
+                $progress($message, max(0, min(100, $percentage)), $metrics);
+            } catch (Throwable $exception) {
+                // Reporting is best-effort and must not interrupt activation or cleanup.
+                report($exception);
+            }
         }
     }
 

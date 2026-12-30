@@ -1,5 +1,8 @@
 <?php
 
+use App\Http\Controllers\Api\Learning\CourseRegistrationDocumentController;
+use App\Http\Controllers\Api\Learning\ExamScheduleDocumentController;
+use App\Http\Controllers\Api\Learning\Ksn4DocumentController;
 use App\Http\Controllers\Auth\LoginController;
 use Illuminate\Support\Facades\Route;
 
@@ -43,10 +46,10 @@ foreach ($legacyRedirects as $legacyPath => $newPath) {
     Route::redirect($legacyPath, $newPath);
 }
 
-Route::get('/learning/schedule/view', [\App\Http\Controllers\Api\Learning\ExamScheduleDocumentController::class, 'html'])->name('learning.schedule.view');
-Route::get('/learning/schedule/pdf', [\App\Http\Controllers\Api\Learning\ExamScheduleDocumentController::class, 'pdf'])->name('learning.schedule.pdf');
-Route::get('/learning/registration/view', [\App\Http\Controllers\Api\Learning\CourseRegistrationDocumentController::class, 'html'])->name('learning.registration.view');
-Route::get('/learning/registration/pdf', [\App\Http\Controllers\Api\Learning\CourseRegistrationDocumentController::class, 'pdf'])->name('learning.registration.pdf');
-Route::get('/learning/scores/ksn4/pdf', [\App\Http\Controllers\Api\Learning\Ksn4DocumentController::class, 'pdf'])->name('learning.scores.ksn4.pdf');
+Route::get('/learning/schedule/view', [ExamScheduleDocumentController::class, 'html'])->name('learning.schedule.view');
+Route::get('/learning/schedule/pdf', [ExamScheduleDocumentController::class, 'pdf'])->name('learning.schedule.pdf');
+Route::get('/learning/registration/view', [CourseRegistrationDocumentController::class, 'html'])->name('learning.registration.view');
+Route::get('/learning/registration/pdf', [CourseRegistrationDocumentController::class, 'pdf'])->name('learning.registration.pdf');
+Route::get('/learning/scores/ksn4/pdf', [Ksn4DocumentController::class, 'pdf'])->name('learning.scores.ksn4.pdf');
 
 Route::view('/{path?}', 'app')->where('path', '^(?!api|sanctum|up|login|learning/schedule/view|learning/schedule/pdf|learning/registration/view|learning/registration/pdf|learning/scores/ksn4/pdf$).*$');

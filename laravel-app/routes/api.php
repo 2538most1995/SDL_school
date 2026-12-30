@@ -17,6 +17,9 @@ use App\Http\Controllers\Api\Integrations\SenaCareTeacherController;
 use App\Http\Controllers\Api\Integrations\StudentDataController;
 use App\Http\Controllers\Api\Learning\AssignmentWorkflowController;
 use App\Http\Controllers\Api\Learning\CalendarController;
+use App\Http\Controllers\Api\Learning\ClassroomContentOrderController;
+use App\Http\Controllers\Api\Learning\ClassroomLegacyDeleteController;
+use App\Http\Controllers\Api\Learning\ClassroomLibraryController;
 use App\Http\Controllers\Api\Learning\ClassroomTaskController;
 use App\Http\Controllers\Api\Learning\ClassroomUnitController;
 use App\Http\Controllers\Api\Learning\CourseRegistrationController;
@@ -144,14 +147,14 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/learning', LearningOverviewController::class)->middleware('learning.schema');
         Route::prefix('learning/classroom')->middleware('learning.schema')->group(function (): void {
             Route::get('/', [OnlineClassroomController::class, 'index']);
-            Route::post('/activities/order', [\App\Http\Controllers\Api\Learning\ClassroomContentOrderController::class, 'batch']);
-            Route::post('/activities/{activity}/position', \App\Http\Controllers\Api\Learning\ClassroomContentOrderController::class)->whereNumber('activity');
-            Route::get('/library/sources', [\App\Http\Controllers\Api\Learning\ClassroomLibraryController::class, 'sources']);
-            Route::get('/library', [\App\Http\Controllers\Api\Learning\ClassroomLibraryController::class, 'index']);
-            Route::post('/library', [\App\Http\Controllers\Api\Learning\ClassroomLibraryController::class, 'store']);
-            Route::post('/library/{template}/restore', [\App\Http\Controllers\Api\Learning\ClassroomLibraryController::class, 'restore'])->whereNumber('template');
-            Route::delete('/library/{template}', [\App\Http\Controllers\Api\Learning\ClassroomLibraryController::class, 'destroy'])->whereNumber('template');
-            Route::post('/units/legacy/delete', \App\Http\Controllers\Api\Learning\ClassroomLegacyDeleteController::class);
+            Route::post('/activities/order', [ClassroomContentOrderController::class, 'batch']);
+            Route::post('/activities/{activity}/position', ClassroomContentOrderController::class)->whereNumber('activity');
+            Route::get('/library/sources', [ClassroomLibraryController::class, 'sources']);
+            Route::get('/library', [ClassroomLibraryController::class, 'index']);
+            Route::post('/library', [ClassroomLibraryController::class, 'store']);
+            Route::post('/library/{template}/restore', [ClassroomLibraryController::class, 'restore'])->whereNumber('template');
+            Route::delete('/library/{template}', [ClassroomLibraryController::class, 'destroy'])->whereNumber('template');
+            Route::post('/units/legacy/delete', ClassroomLegacyDeleteController::class);
             Route::get('/units', [ClassroomUnitController::class, 'index']);
             Route::post('/units', [ClassroomUnitController::class, 'store']);
             Route::get('/units/{unit}', [ClassroomUnitController::class, 'show'])->whereNumber('unit');
@@ -278,6 +281,7 @@ Route::prefix('v1')->group(function (): void {
             Route::patch('/admin/users/{user}', [UserController::class, 'update'])->whereNumber('user');
             Route::delete('/admin/users/{user}', [UserController::class, 'destroy'])->whereNumber('user');
             Route::get('/admin/imports', [ImportController::class, 'index']);
+            Route::get('/admin/imports/jobs/latest', [ImportController::class, 'latest']);
             Route::get('/admin/imports/jobs/{job}', [ImportController::class, 'status'])->whereUuid('job');
             Route::post('/admin/imports', [ImportController::class, 'store']);
             Route::get('/admin/imports/{batch}/export', [ImportController::class, 'export'])

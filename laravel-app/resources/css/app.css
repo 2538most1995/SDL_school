@@ -266,6 +266,19 @@
     border-radius: var(--ui-radius-control);
 }
 
+.login-input input::placeholder {
+    color: var(--ui-text-muted);
+    opacity: 1;
+}
+
+.login-input.MuiOutlinedInput-root:not(.Mui-focused) .MuiOutlinedInput-notchedOutline {
+    border-color: #687b93;
+}
+
+.login-input.MuiOutlinedInput-root:not(.Mui-focused):hover .MuiOutlinedInput-notchedOutline {
+    border-color: var(--ui-text-muted);
+}
+
 @media (max-width: 639px) {
     .public-auth-shell,
     .public-hero {
@@ -2796,7 +2809,7 @@ textarea {
 }
 
 .hero-scrim {
-    background: linear-gradient(90deg, rgb(3 24 58 / 0.92) 0%, rgb(5 40 88 / 0.62) 45%, rgb(5 40 88 / 0.06) 78%);
+    background: linear-gradient(90deg, rgb(3 24 58 / 0.92), rgb(5 40 88 / 0.76) min(100%, 44rem), rgb(5 40 88 / 0.06) 100%);
 }
 
 .dashboard-hero {

@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Storage;
 final class DistrictBranding
 {
     public const DEFAULT_HERO_URL = '/images/sena-students-hero.png';
+
     public const DEFAULT_DASHBOARD_HERO_URL = '/images/dashboard-hero-sena-v2.webp';
 
     /** @return array<string, mixed> */

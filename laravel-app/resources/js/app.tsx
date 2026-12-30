@@ -1,9 +1,9 @@
-import { Component, StrictMode, Suspense, useCallback, useState } from 'react';
+import { Component, StrictMode, Suspense, useCallback, useEffect, useState } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Button, Card, Spinner } from './components/MaterialUI';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, matchPath, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import 'sweetalert2/dist/sweetalert2.min.css';
 import { GlobalMutationLoading } from './components/GlobalMutationLoading';
 import { GlobalQueryLoading } from './components/DataLoading';
@@ -21,8 +21,16 @@ import { APP_BASE_PATH } from './lib/urls';
 initializeAppearance();
 
 function App() {
+    const { pathname } = useLocation();
     const [role, setRoleState] = useState<DemoRole>('student');
     const setRole = useCallback((nextRole: DemoRole) => setRoleState(nextRole), []);
+
+    useEffect(() => {
+        const label = matchPath('/login', pathname) ? 'เข้าสู่ระบบ'
+            : matchPath('/app', pathname) ? 'หน้าหลัก'
+            : featureRouteCatalog.find((route) => matchPath(route.path, pathname))?.label;
+        document.title = label ? `${label} | SDL School` : 'SDL School';
+    }, [pathname]);
 
     return (
         <DemoRoleContext.Provider value={{ role, setRole }}>

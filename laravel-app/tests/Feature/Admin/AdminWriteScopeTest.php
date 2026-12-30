@@ -71,6 +71,105 @@ final class AdminWriteScopeTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_user_directory_counts_searches_and_pages_the_whole_district_across_the_500_row_boundary(): void
+    {
+        Sanctum::actingAs($this->senaAdmin);
+        $teacher = [
+            'role' => 'teacher', 'district_id' => $this->sena->id,
+            'first_name' => 'ชื่อซ้ำ', 'last_name' => 'ทดสอบ', 'assigned_groups' => [],
+        ];
+        User::factory()->create([...$teacher, 'district_id' => $this->other->id, 'username' => 'outside.tail501']);
+        User::factory()->count(497)->create($teacher);
+
+        foreach ([499, 500, 501] as $count) {
+            $last = User::factory()->create([...$teacher, 'username' => "local.tail{$count}"]);
+            $this->getJson('/api/v1/admin/users?per_page=500')
+                ->assertOk()->assertJsonCount(min($count, 500), 'data')
+                ->assertJsonPath('meta.summary.total', $count)
+                ->assertJsonPath('meta.summary.teachers', $count - 1)
+                ->assertJsonPath('meta.summary.admins', 1)
+                ->assertJsonPath('meta.pagination.total', $count)
+                ->assertJsonPath('meta.pagination.last_page', $count > 500 ? 2 : 1);
+            $this->getJson("/api/v1/admin/users?search=TAIL{$count}&role=teacher")
+                ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $last->id)
+                ->assertJsonPath('meta.pagination.total', 1)->assertJsonPath('meta.summary.total', $count);
+        }
+
+        $ids = [];
+        foreach (range(1, 6) as $page) {
+            $response = $this->getJson("/api/v1/admin/users?per_page=100&page={$page}")
+                ->assertOk()->assertJsonPath('meta.pagination.current_page', $page)
+                ->assertJsonPath('meta.pagination.last_page', 6);
+            array_push($ids, ...array_column($response->json('data'), 'id'));
+        }
+        $expected = DB::table('users')->where('district_id', $this->sena->id)->orderBy('id')->pluck('id')->all();
+        $this->assertSame($expected, $ids);
+        $this->getJson('/api/v1/admin/users?page=3&per_page=500')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $last->id)
+            ->assertJsonPath('meta.pagination.current_page', 2)->assertJsonPath('meta.pagination.from', 501);
+        $this->getJson('/api/v1/admin/users?role=admin&search=tail501')->assertOk()
+            ->assertJsonCount(0, 'data')->assertJsonPath('meta.pagination.total', 0);
+        $this->getJson('/api/v1/admin/users?role=teacher&search='.rawurlencode('ชื่อซ้ำ ทดสอบ'))
+            ->assertOk()->assertJsonCount(25, 'data')->assertJsonPath('meta.pagination.total', 500);
+        $this->getJson('/api/v1/admin/users?search=%25')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/admin/users?search=tail_01')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/admin/users?page=0&per_page=1001')
+            ->assertUnprocessable()->assertJsonValidationErrors(['page', 'per_page']);
+    }
+
+    public function test_user_directory_reports_disabled_and_group_state_and_keeps_counts_in_scope(): void
+    {
+        $teacher = ['role' => 'teacher', 'district_id' => $this->sena->id];
+        $disabled = User::factory()->create([...$teacher, 'username' => 'no.groups', 'assigned_groups' => [], 'disabled_at' => now()]);
+        $active = User::factory()->create([...$teacher, 'assigned_groups' => ['001', 'กลุ่มเดิม']]);
+        $superAdmin = User::factory()->create(['role' => 'super_admin', 'district_id' => null]);
+        Sanctum::actingAs($this->senaAdmin);
+
+        $this->getJson('/api/v1/admin/users?search=no.groups')->assertOk()
+            ->assertJsonPath('data.0.id', $disabled->id)->assertJsonPath('data.0.status', 'disabled')
+            ->assertJsonPath('data.0.group', null)->assertJsonPath('data.0.assigned_groups', [])
+            ->assertJsonMissingPath('data.0.disabled_at')->assertJsonMissingPath('data.0.password');
+        $this->getJson('/api/v1/admin/users?search='.rawurlencode('กลุ่มเดิม'))->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $active->id)
+            ->assertJsonPath('data.0.status', 'active')->assertJsonPath('data.0.group', '001, กลุ่มเดิม')
+            ->assertJsonPath('meta.summary.total', 3)->assertJsonPath('meta.summary.teachers', 2);
+        $this->getJson('/api/v1/admin/users?role=super_admin')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/admin/users', ['X-District-Id' => (string) $this->other->id])->assertForbidden();
+
+        Sanctum::actingAs($active);
+        $this->getJson('/api/v1/admin/users')->assertForbidden();
+        Sanctum::actingAs($superAdmin);
+        $this->getJson('/api/v1/admin/users?role=teacher', ['X-District-Id' => (string) $this->other->id])
+            ->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.pagination.total', 0)
+            ->assertJsonPath('meta.summary.total', 2)->assertJsonPath('meta.summary.admins', 2);
+    }
+
+    public function test_user_directory_search_matches_the_current_imported_group_label(): void
+    {
+        Sanctum::actingAs($this->senaAdmin);
+        $teacher = User::factory()->create(['role' => 'teacher', 'district_id' => $this->sena->id, 'assigned_groups' => ['001']]);
+        $batch = 'import_1700000300_groups';
+        $historyId = DB::table('import_history')->insertGetId([
+            'file_name' => 'groups.zip', 'saved_file_name' => 'groups.zip', 'batch_key' => $batch,
+            'file_size_kb' => 1, 'level' => 'ทุกระดับ', 'file_count' => 1,
+            'district_id' => $this->sena->id, 'status' => 'success', 'created_at' => now(),
+        ]);
+        DB::table('import_batches')->insert([
+            'batch_key' => $batch, 'district_id' => $this->sena->id, 'import_history_id' => $historyId,
+            'status' => 'active', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $table = 'db_'.$batch.'_1_group';
+        Schema::create($table, function (Blueprint $table): void {
+            foreach (['grp_code', 'grp_name', 'grp_class', 'grp_advis', 'grp_meet'] as $field) {
+                $table->string($field)->nullable();
+            }
+        });
+        DB::table($table)->insert(['grp_code' => '001', 'grp_name' => 'ชุมชนตัวอย่าง', 'grp_class' => '1']);
+        $this->getJson('/api/v1/admin/users?search='.rawurlencode('ชุมชนตัวอย่าง'))->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $teacher->id)
+            ->assertJsonPath('data.0.group', 'ประถมศึกษา · ชุมชนตัวอย่าง');
+    }
+
     public function test_district_admin_can_create_and_edit_only_users_in_own_district(): void
     {
         Http::preventStrayRequests();

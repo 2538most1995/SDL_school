@@ -1,3 +1,4 @@
+import { AdminDialog } from './AdminDialog';
 import { useLocalLoadingIndicator } from '../../hooks/useDataLoading';
 import {
     Archive,
@@ -27,15 +28,17 @@ import {
 } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useDemoRole } from '../../context/DemoRoleContext';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
+import { Pagination } from '../../components/Pagination';
 import { Panel } from '../../components/Panel';
 import { QueryError, QuerySkeleton } from '../../components/QueryState';
 import { StatTile } from '../../components/StatTile';
 import { StatusBadge, type StatusTone } from '../../components/StatusBadge';
 import { showErrorAlert, showSuccessAlert } from '../../lib/feedback';
+import { useSelectedDistrictId } from '../../lib/districtSelection';
 import { getFeatureBlob, getFeatureData, getFeatureDataWithDemo, sendFeatureData, uploadFeatureData } from '../api';
 
 const primaryButton = 'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full bg-brand-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-brand-800 disabled:cursor-not-allowed disabled:bg-slate-300 active:scale-[0.98]';
@@ -43,16 +46,16 @@ const secondaryButton = 'inline-flex items-center justify-center gap-2 whitespac
 const inputClass = 'h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-brand-600 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-100';
 
 function Modal({ title, description, children, onClose, wide = false }: { title: string; description?: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
+    const titleId = useId();
+
     return (
-        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/50 p-3 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-            <section className={`my-auto w-full ${wide ? 'max-w-6xl' : 'max-w-2xl'} overflow-hidden rounded-2xl border border-white/70 bg-white shadow-2xl`}>
-                <header className="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-brand-50 to-sky-50 px-5 py-4 sm:px-6">
-                    <div><h2 className="text-xl font-bold text-slate-950">{title}</h2>{description && <p className="mt-1 text-sm leading-6 text-slate-500">{description}</p>}</div>
-                    <button type="button" onClick={onClose} className="grid size-9 shrink-0 place-items-center rounded-full bg-white text-slate-500 shadow-sm hover:text-slate-950" aria-label="ปิด"><X size={18} weight="bold" /></button>
-                </header>
-                <div className="max-h-[75vh] overflow-y-auto p-5 sm:p-6">{children}</div>
-            </section>
-        </div>
+        <AdminDialog titleId={titleId} onClose={onClose} className={`my-auto w-full ${wide ? 'max-w-6xl' : 'max-w-2xl'} overflow-hidden rounded-2xl border border-white/70 bg-white shadow-2xl`}>
+            <header className="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-brand-50 to-sky-50 px-5 py-4 sm:px-6">
+                <div><h2 id={titleId} className="text-xl font-bold text-slate-950">{title}</h2>{description && <p className="mt-1 text-sm leading-6 text-slate-500">{description}</p>}</div>
+                <button type="button" onClick={onClose} className="grid size-9 shrink-0 place-items-center rounded-full bg-white text-slate-500 shadow-sm hover:text-slate-950" aria-label="ปิด"><X size={18} weight="bold" /></button>
+            </header>
+            <div className="max-h-[75vh] overflow-y-auto p-5 sm:p-6">{children}</div>
+        </AdminDialog>
     );
 }
 
@@ -77,10 +80,12 @@ type AdminUser = {
     assigned_groups: string[];
     assigned_group_names: string[];
     group: string | null;
-    status: string;
+    status: 'active' | 'disabled';
     can_edit: boolean;
     can_delete: boolean;
 };
+type UserDirectoryPagination = { current_page: number; last_page: number; per_page: number; total: number };
+type UserDirectorySummary = { total: number; teachers: number; admins: number };
 type AvailableGroup = { code: string; name: string; label: string; level: string | null; advisor: string | null; meeting_place: string | null };
 type UserDraft = { username: string; password: string; first_name: string; last_name: string; role: AdminRole; assigned_groups: string[] };
 
@@ -162,16 +167,45 @@ export function SuperAdminDistrictsPage() {
 }
 
 export function AdminUsersPage() {
+    const districtId = useSelectedDistrictId();
+    return <AdminUsersDirectory key={districtId} districtId={districtId} />;
+}
+
+function AdminUsersDirectory({ districtId }: { districtId: string | null }) {
     const queryClient = useQueryClient();
     const [role, setRole] = useState('all');
     const [search, setSearch] = useState('');
+    const [appliedSearch, setAppliedSearch] = useState('');
+    const [page, setPage] = useState(1);
+    const [perPage, setPerPage] = useState(25);
     const [groupSearch, setGroupSearch] = useState('');
     const [editing, setEditing] = useState<AdminUser | 'new' | null>(null);
     const [draft, setDraft] = useState<UserDraft>(blankUser);
+    const pendingSearch = search.trim() !== appliedSearch;
+    useEffect(() => {
+        if (!pendingSearch) return;
+        const timer = window.setTimeout(() => {
+            setAppliedSearch(search.trim());
+            setPage(1);
+        }, 350);
+        return () => window.clearTimeout(timer);
+    }, [pendingSearch, search]);
+
+    const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });
+    if (role !== 'all') params.set('role', role);
+    if (appliedSearch) params.set('search', appliedSearch);
     const users = useQuery({
-        queryKey: ['admin', 'users'],
-        queryFn: ({ signal }) => getFeatureData<AdminUser[]>('/api/v1/admin/users', signal),
+        queryKey: ['admin', 'users', districtId, params.toString()],
+        queryFn: ({ signal }) => getFeatureData<AdminUser[]>(`/api/v1/admin/users?${params}`, signal),
+        enabled: !pendingSearch,
+        placeholderData: (previous, previousQuery) => previousQuery?.queryKey[2] === districtId ? previous : undefined,
     });
+    const pagination = users.data?.meta.pagination as UserDirectoryPagination | undefined;
+    const summary = users.data?.meta.summary as UserDirectorySummary | undefined;
+    const changingResults = pendingSearch || users.isPlaceholderData;
+    useEffect(() => {
+        if (!changingResults && pagination && page !== pagination.current_page) setPage(pagination.current_page);
+    }, [changingResults, page, pagination]);
     const save = useMutation({
         meta: { notification: { success: editing === 'new' ? 'เพิ่มผู้ใช้งานสำเร็จ' : 'บันทึกข้อมูลผู้ใช้งานสำเร็จ' } },
         mutationFn: () => {
@@ -201,11 +235,6 @@ export function AdminUsersPage() {
             .filter((code) => !availableGroups.some((group) => group.code === code))
             .map((code) => ({ code, name: code, label: code, level: null, advisor: null, meeting_place: null })),
     ].filter((group) => `${group.label} ${group.code} ${group.advisor ?? ''}`.toLocaleLowerCase('th-TH').includes(groupSearch.trim().toLocaleLowerCase('th-TH')));
-    const filtered = (users.data?.data ?? []).filter((user) => {
-        const matchesRole = role === 'all' || user.role === role;
-        const needle = search.trim().toLocaleLowerCase('th-TH');
-        return matchesRole && (needle === '' || `${user.display_name} ${user.username} ${user.group ?? ''}`.toLocaleLowerCase('th-TH').includes(needle));
-    });
     function openCreate() {
         setDraft({ ...blankUser, role: allowedRoles[0] ?? 'teacher' });
         setGroupSearch('');
@@ -231,23 +260,34 @@ export function AdminUsersPage() {
         { accessorKey: 'display_name', header: 'ชื่อผู้ใช้งาน', size: 240, meta: { compactSize: 130 }, cell: ({ row }) => <div><p className="font-bold text-slate-950">{row.original.display_name}</p><p className="mt-0.5 text-xs text-slate-500">{row.original.username}</p></div> },
         { accessorKey: 'role', header: 'สิทธิ์', size: 125, meta: { compactSize: 70, compactTextAlign: 'center' }, cell: ({ getValue }) => <StatusBadge tone={getValue<AdminRole>() === 'admin' ? 'warning' : getValue<AdminRole>() === 'super_admin' ? 'danger' : 'info'}>{roleLabels[getValue<AdminRole>()]}</StatusBadge> },
         { accessorKey: 'district_name', header: 'พื้นที่', size: 160, meta: { compactSize: 90 } },
-        { accessorKey: 'group', header: 'กลุ่มที่รับผิดชอบ', size: 220, meta: { compactSize: 112 }, cell: ({ getValue }) => <span className="text-xs">{getValue<string | null>() || 'ทุกกลุ่ม'}</span> },
-        { accessorKey: 'status', header: 'สถานะ', size: 115, meta: { compactSize: 70, compactTextAlign: 'center' }, cell: () => <StatusBadge tone="success">ใช้งาน</StatusBadge> },
+        { accessorKey: 'group', header: 'กลุ่มที่รับผิดชอบ', size: 220, meta: { compactSize: 112 }, cell: ({ row }) => <span className="text-xs">
+            {row.original.group || (row.original.role === 'teacher' ? 'ยังไม่ได้มอบหมายกลุ่ม' : row.original.role === 'student' ? '—' : 'ทุกกลุ่ม')}
+        </span> },
+        { accessorKey: 'status', header: 'สถานะ', size: 115, meta: { compactSize: 70, compactTextAlign: 'center' }, cell: ({ row }) => row.original.status === 'disabled'
+            ? <StatusBadge tone="danger">ปิดใช้งาน</StatusBadge>
+            : <StatusBadge tone="success">ใช้งาน</StatusBadge> },
         { id: 'actions', header: 'จัดการ', size: 220, meta: { compactSize: 126, compactTextAlign: 'center' }, enableSorting: false, cell: ({ row }) => row.original.can_edit ? <div className="flex justify-center gap-1.5"><button type="button" onClick={() => openEdit(row.original)} className={`${secondaryButton} responsive-table-action`} aria-label={`แก้ไข ${row.original.display_name}`}><PencilSimple size={15} weight="bold" /> <span>แก้ไข</span></button>{row.original.can_delete && <button type="button" onClick={() => confirmDelete(row.original)} disabled={remove.isPending} className="responsive-table-action inline-flex items-center justify-center gap-1.5 rounded-full border border-rose-200 bg-white px-4 py-2.5 text-sm font-bold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50" aria-label={`ลบบัญชีครู ${row.original.display_name}`}>{remove.isPending ? <CircleNotch size={15} className="animate-spin" /> : <Trash size={15} weight="bold" />} <span>ลบครู</span></button>}</div> : <span className="text-xs text-slate-400">สงวนสิทธิ์</span> },
     ], [remove.isPending]);
 
     return (
         <div>
-            <PageHeader category="จัดการระบบ" title="ผู้ใช้งานและสิทธิ์" description="ข้อมูลผู้ใช้อ่านและบันทึกในฐานข้อมูลของระบบโดยตรง ผู้ดูแลอำเภอจัดการได้เฉพาะพื้นที่ตนเอง" icon={UsersThree} actions={<button type="button" onClick={openCreate} disabled={users.data?.meta.read_only === true} className={primaryButton}><Plus size={17} weight="bold" /> เพิ่มผู้ใช้</button>} />
+            <PageHeader category="จัดการระบบ" title="ผู้ใช้งานและสิทธิ์" description="ข้อมูลผู้ใช้อ่านและบันทึกในฐานข้อมูลของระบบโดยตรง ผู้ดูแลอำเภอจัดการได้เฉพาะพื้นที่ตนเอง" icon={UsersThree} actions={<button type="button" onClick={openCreate} disabled={users.data?.meta.read_only !== false} className={primaryButton}><Plus size={17} weight="bold" /> เพิ่มผู้ใช้</button>} />
             <div className="mb-5 grid gap-3 sm:grid-cols-3">
-                <StatTile label="ผู้ใช้งาน" value={users.data?.data.length ?? 0} detail="ในพื้นที่ที่เลือก" icon={UsersThree} tone="sky" />
-                <StatTile label="ครู" value={(users.data?.data ?? []).filter((item) => item.role === 'teacher').length} detail="บัญชีผู้สอน" icon={UserCircleGear} />
-                <StatTile label="ผู้ดูแล" value={(users.data?.data ?? []).filter((item) => item.role.includes('admin')).length} detail="บัญชีสิทธิ์สูง" icon={ShieldCheck} tone="amber" />
+                <StatTile label="ผู้ใช้งาน" value={summary?.total ?? '—'} detail="บัญชีทั้งหมดตามสิทธิ์" icon={UsersThree} tone="sky" />
+                <StatTile label="ครู" value={summary?.teachers ?? '—'} detail="บัญชีผู้สอน" icon={UserCircleGear} />
+                <StatTile label="ผู้ดูแล" value={summary?.admins ?? '—'} detail="บัญชีสิทธิ์สูง" icon={ShieldCheck} tone="amber" />
             </div>
-            <Panel title="บัญชีผู้ใช้งาน" description="ทุกการเพิ่ม แก้ไข และลบบัญชีครูจะบันทึกประวัติ พร้อมบังคับขอบเขตอำเภอจากบัญชีที่เข้าสู่ระบบ" action={<div className="flex flex-wrap gap-2"><label className="relative"><MagnifyingGlass size={16} className="absolute left-3 top-3 text-slate-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ค้นหาชื่อหรือบัญชี" className={`${inputClass} w-52 pl-9`} /></label><select value={role} onChange={(event) => setRole(event.target.value)} className={`${inputClass} w-auto`}><option value="all">ทุกบทบาท</option>{allowedRoles.map((item) => <option key={item} value={item}>{roleLabels[item]}</option>)}</select>{(search || role !== 'all') && <button type="button" onClick={() => { setSearch(''); setRole('all'); }} className={secondaryButton}><X size={16} weight="bold" />ล้างตัวกรอง</button>}</div>}>
-                {users.isPending && <QuerySkeleton />}
+            <Panel title="บัญชีผู้ใช้งาน" description="ทุกการเพิ่ม แก้ไข และลบบัญชีครูจะบันทึกประวัติ พร้อมบังคับขอบเขตอำเภอจากบัญชีที่เข้าสู่ระบบ" action={<div className="flex flex-wrap gap-2">
+                <label className="relative"><MagnifyingGlass size={16} className="absolute left-3 top-3 text-slate-400" /><input value={search} maxLength={100} onChange={(event) => setSearch(event.target.value)} aria-label="ค้นหาชื่อ บัญชี หรือกลุ่ม" placeholder="ค้นหาชื่อหรือบัญชี" className={`${inputClass} w-52 pl-9`} /></label>
+                <select aria-label="กรองตามบทบาท" value={role} onChange={(event) => { setRole(event.target.value); setPage(1); }} className={`${inputClass} w-auto`}><option value="all">ทุกบทบาท</option>{allowedRoles.map((item) => <option key={item} value={item}>{roleLabels[item]}</option>)}</select>
+                {(search || role !== 'all') && <button type="button" onClick={() => { setSearch(''); setAppliedSearch(''); setRole('all'); setPage(1); }} className={secondaryButton}><X size={16} weight="bold" />ล้างตัวกรอง</button>}
+            </div>}>
+                {(users.isPending || changingResults) && <QuerySkeleton />}
                 {users.isError && <QueryError onRetry={() => users.refetch()} />}
-                {users.data && <DataTable data={filtered} columns={columns} minWidth="wide" />}
+                {users.data && !changingResults && <>
+                    <DataTable data={users.data.data} columns={columns} minWidth="wide" pageSize={perPage} showPagination={false} emptyTitle="ไม่พบบัญชีผู้ใช้งาน" emptyDescription="ลองเปลี่ยนชื่อ บัญชี กลุ่ม หรือบทบาทที่ค้นหา" />
+                    {pagination && <Pagination currentPage={pagination.current_page} totalPages={pagination.last_page} totalItems={pagination.total} pageSize={pagination.per_page} itemLabel="บัญชี" disabled={users.isFetching} onPageChange={setPage} onPageSizeChange={(size) => { setPerPage(size); setPage(1); }} />}
+                </>}
             </Panel>
             {editing && <Modal title={editing === 'new' ? 'เพิ่มผู้ใช้งาน' : 'แก้ไขผู้ใช้งาน'} description="บัญชีนี้จะถูกผูกกับอำเภอที่เลือกอยู่ในระบบ" onClose={() => setEditing(null)}><form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
                 <Field label="ชื่อ"><input required maxLength={100} value={draft.first_name} onChange={(event) => setDraft({ ...draft, first_name: event.target.value })} className={inputClass} /></Field>
@@ -277,12 +317,18 @@ export function AdminUsersPage() {
 }
 
 type ImportBatch = { id: number; batch_key: string; district_name: string; academic_term: string; status: string; row_count: number; table_count: number; warning_count: number; replaced_batch_count?: number; is_active: boolean; exam_schedule_ready?: boolean; missing_exam_data?: string[]; validation_summary?: { learning_transfer?: { registrations?: number; scorebooks?: number; entries?: number } } };
-type ImportStart = { job_id: string; status: 'queued'; message: string };
 type ImportJob = { job_id: string; status: 'queued' | 'processing' | 'completed' | 'failed'; message: string; progress?: number; processed_rows?: number; total_rows?: number; current_table?: string; result?: ImportBatch };
 type ImportDeleteResult = { deleted: boolean; batch_key: string; removed_table_count: number; removed_zip: boolean; removed_extract_directory: boolean };
 function importTone(status: string): StatusTone { return status === 'พร้อมใช้งาน' ? 'success' : status.includes('ตรวจ') || status.includes('รอ') ? 'warning' : 'neutral'; }
 
 export function AdminImportsPage() {
+    const districtId = useSelectedDistrictId();
+    const userId = useQueryClient().getQueryData<{ id: number }>(['auth', 'me'])?.id;
+    const scope = `${userId}:${districtId}`;
+    return <DistrictImports key={scope} scope={scope} />;
+}
+
+function DistrictImports({ scope }: { scope: string }) {
     const queryClient = useQueryClient();
     const [file, setFile] = useState<File | null>(null);
     const [term, setTerm] = useState('1/2569');
@@ -290,7 +336,8 @@ export function AdminImportsPage() {
     const [handledJobId, setHandledJobId] = useState<string | null>(null);
     const [uploadProgress, setUploadProgress] = useState(0);
     const imports = useQuery({
-        queryKey: ['admin', 'imports'],
+        queryKey: ['admin', 'imports', 'batches', scope],
+        staleTime: 0,
         queryFn: async ({ signal }) => {
             const response = await getFeatureData<ImportBatch[]>('/api/v1/admin/imports', signal);
             const labels: Record<string, string> = { active: 'พร้อมใช้งาน', validated: 'ตรวจแล้ว', archived: 'เก็บถาวร', failed: 'ไม่สำเร็จ' };
@@ -298,15 +345,17 @@ export function AdminImportsPage() {
         },
     });
     const upload = useMutation({
+        meta: { notification: { success: false } }, // 202 acknowledges receipt only.
         mutationFn: () => {
             if (!file) throw new Error('กรุณาเลือกไฟล์ ZIP ก่อนนำเข้า');
             const payload = new FormData();
             payload.append('archive', file);
             payload.append('academic_term', term);
-            return uploadFeatureData<ImportStart>('/api/v1/admin/imports', payload, setUploadProgress);
+            return uploadFeatureData<ImportJob>('/api/v1/admin/imports', payload, setUploadProgress);
         },
         onMutate: () => setUploadProgress(0),
         onSuccess: (response) => {
+            queryClient.setQueryData(['admin', 'imports', 'job', scope, response.data.job_id], response);
             setFile(null);
             setJobId(response.data.job_id);
             setHandledJobId(null);
@@ -315,18 +364,31 @@ export function AdminImportsPage() {
     });
     const importJob = useQuery({
         meta: { loadingIndicator: 'silent' }, // The import progress panel already owns this polling feedback.
-        queryKey: ['admin', 'imports', 'job', jobId],
-        queryFn: ({ signal }) => getFeatureData<ImportJob>(`/api/v1/admin/imports/jobs/${jobId}`, signal),
-        enabled: jobId !== null,
-        retry: 4,
+        queryKey: ['admin', 'imports', 'job', scope, jobId],
+        queryFn: async ({ signal }) => {
+            try {
+                return await getFeatureData<ImportJob | null>(`/api/v1/admin/imports/jobs/${jobId ?? 'latest'}`, signal);
+            } catch (error) {
+                if (jobId && error instanceof Error && 'status' in error && error.status === 404) {
+                    return { data: null, meta: { expired: true } };
+                }
+                throw error;
+            }
+        },
+        enabled: !file && imports.data?.meta.system_database_connected === true,
+        staleTime: 0,
+        gcTime: 0,
+        retry: (attempt, error) => attempt < 4 && !('status' in error && [401, 403, 404, 422].includes(Number(error.status))),
         retryDelay: (attempt) => Math.min(5_000, 1_000 * (attempt + 1)),
-        refetchInterval: (query) => ['queued', 'processing'].includes(query.state.data?.data.status ?? '') ? 2_500 : false,
+        refetchInterval: (query) => !query.state.error && ['queued', 'processing'].includes(query.state.data?.data?.status ?? '') ? 2_500 : false,
     });
-    const jobStatus = importJob.data?.data.status;
-    const jobRunning = jobId !== null && jobStatus !== 'completed' && jobStatus !== 'failed';
+    const job = file || importJob.isError ? null : importJob.data?.data;
+    const jobStatus = job?.status;
+    const jobRunning = jobStatus === 'queued' || jobStatus === 'processing';
+    const checkingJob = !file && imports.data?.meta.system_database_connected === true && importJob.isPending;
     const loading = upload.isPending || jobRunning;
     useLocalLoadingIndicator(loading);
-    const currentProgress = upload.isPending ? uploadProgress : Math.max(0, Math.min(100, importJob.data?.data.progress ?? 0));
+    const currentProgress = upload.isPending ? uploadProgress : Math.max(0, Math.min(100, job?.progress ?? 0));
     const exportZip = useMutation({
         meta: { notification: { success: false } },
         mutationFn: async ({ batch, format }: { batch: ImportBatch; format: 'itw' | 'sdl' }) => {
@@ -351,6 +413,12 @@ export function AdminImportsPage() {
         },
     });
     useEffect(() => {
+        // Pin the recovered job while polling, even if another tab submits a later one.
+        if (!jobId && jobRunning && job) {
+            queryClient.setQueryData(['admin', 'imports', 'job', scope, job.job_id], importJob.data);
+            setJobId(job.job_id);
+            return;
+        }
         if (!jobId || handledJobId === jobId || (jobStatus !== 'completed' && jobStatus !== 'failed')) return;
         setHandledJobId(jobId);
         if (jobStatus === 'completed') {
@@ -362,18 +430,19 @@ export function AdminImportsPage() {
                     },
                     refetchType: 'none',
                 });
-                await queryClient.refetchQueries({ queryKey: ['admin', 'imports'], type: 'active' });
-                setJobId(null);
+                await queryClient.refetchQueries({ queryKey: ['admin', 'imports', 'batches', scope], type: 'active' });
                 setUploadProgress(0);
                 upload.reset();
-                showSuccessAlert('นำเข้าและเปิดใช้ชุดข้อมูลใหม่เรียบร้อยแล้ว ข้อมูลบนหน้าจออัปเดตเป็นชุดล่าสุดแล้ว');
+                showSuccessAlert('นำเข้าและเปิดใช้ชุดข้อมูลใหม่เรียบร้อยแล้ว');
             })();
         } else {
-            showErrorAlert(importJob.data?.data.message ?? 'นำเข้าข้อมูลไม่สำเร็จ กรุณาตรวจไฟล์แล้วลองใหม่');
+            showErrorAlert(job?.message ?? 'นำเข้าข้อมูลไม่สำเร็จ กรุณาตรวจไฟล์แล้วลองใหม่');
         }
-    }, [handledJobId, importJob.data?.data.message, jobId, jobStatus, queryClient]);
+    }, [handledJobId, importJob.data, job, jobId, jobRunning, jobStatus, queryClient, scope]);
+    const readOnly = imports.data?.meta.read_only !== false;
+    const writesBlocked = readOnly || loading || checkingJob || importJob.isError || remove.isPending;
     function confirmDelete(batch: ImportBatch) {
-        if (loading || remove.isPending) return;
+        if (writesBlocked) return;
         if (window.confirm(`ยืนยันลบชุดข้อมูล ${batch.batch_key} ของ${batch.district_name}หรือไม่?\n\nระบบจะลบตาราง ฐานทะเบียน ZIP และไฟล์ DBF/FPT ของชุดนี้ทั้งหมด หลังลบแล้วเมนูข้อมูลนักศึกษาจะไม่มีข้อมูลจนกว่าจะนำเข้าชุดใหม่`)) {
             remove.mutate(batch);
         }
@@ -388,26 +457,42 @@ export function AdminImportsPage() {
         { accessorKey: 'status', header: 'สถานะ', size: 135, meta: { compactSize: 76, compactTextAlign: 'center' }, cell: ({ getValue }) => <StatusBadge tone={importTone(getValue<string>())}>{getValue<string>()}</StatusBadge> },
         { id: 'actions', header: 'จัดการ', size: 230, meta: { compactSize: 148, compactTextAlign: 'center' }, enableSorting: false, cell: ({ row }) => <div className="flex flex-wrap justify-center gap-2">
             <button type="button" onClick={() => exportZip.mutate({ batch: row.original, format: 'itw' })} disabled={loading || remove.isPending || exportZip.isPending || imports.data?.meta.system_database_connected !== true || row.original.status === 'ไม่สำเร็จ'} className={`${secondaryButton} responsive-table-action min-h-11 px-3 text-xs`} aria-label={`ส่งออก DBF สำหรับ ITW ชุดข้อมูล ${row.original.batch_key}`}>{exportZip.isPending && exportZip.variables?.batch.batch_key === row.original.batch_key ? <CircleNotch size={16} className="animate-spin" /> : <DownloadSimple size={16} weight="bold" />}<span>ZIP (ITW)</span></button>
-            <button type="button" onClick={() => confirmDelete(row.original)} disabled={loading || remove.isPending || exportZip.isPending} className="responsive-table-action inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50" aria-label={`ลบชุดข้อมูล ${row.original.batch_key}`}>{remove.isPending ? <CircleNotch size={16} className="animate-spin" /> : <Trash size={16} weight="bold" />}<span>ลบข้อมูล</span></button>
+            <button type="button" onClick={() => confirmDelete(row.original)} disabled={writesBlocked || exportZip.isPending} className="responsive-table-action inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50" aria-label={`ลบชุดข้อมูล ${row.original.batch_key}`}>{remove.isPending ? <CircleNotch size={16} className="animate-spin" /> : <Trash size={16} weight="bold" />}<span>ลบข้อมูล</span></button>
         </div> },
-    ], [loading, remove.isPending, exportZip.isPending, exportZip.variables, imports.data?.meta.system_database_connected]);
-    const readOnly = imports.data ? imports.data.meta.read_only === true : true;
+    ], [loading, writesBlocked, remove.isPending, exportZip.isPending, exportZip.variables, imports.data?.meta.system_database_connected]);
     const activeBatch = imports.data?.data.find((batch) => batch.is_active);
-    function submit(event: FormEvent) { event.preventDefault(); upload.mutate(); }
+    function submit(event: FormEvent) {
+        event.preventDefault();
+        if (file && !writesBlocked) upload.mutate();
+    }
     return (
         <div>
             <PageHeader category="จัดการข้อมูล" title="นำเข้าข้อมูล ZIP และ DBF" description="ตรวจชุดใหม่ให้สมบูรณ์ก่อนแทนที่ชุดเดิมอัตโนมัติ โดยจำกัดเฉพาะอำเภอที่เลือก" icon={UploadSimple} actions={<StatusBadge tone={readOnly ? 'warning' : 'success'}>{readOnly ? 'ปิดการนำเข้า' : 'พร้อมนำเข้า'}</StatusBadge>} />
             <div className="grid gap-5 xl:grid-cols-[0.72fr_1.28fr]">
                 <Panel title="อัปโหลดชุดข้อมูลใหม่" description="เมื่อสำเร็จ ระบบจะใช้ชุดนี้แทนชุดเดิมของอำเภอทันที">
                     <form onSubmit={submit} className="space-y-4">
-                        <label className="block"><span className="mb-2 block text-sm font-bold text-slate-700">ไฟล์ข้อมูล</span><span className="grid min-h-32 place-items-center rounded-2xl border border-dashed border-brand-300 bg-brand-50 px-4 py-6 text-center"><FileZip size={32} weight="duotone" className="text-brand-700" /><span className="mt-2 max-w-full truncate text-sm font-bold text-slate-800">{file?.name ?? 'เลือกไฟล์ ZIP'}</span><input key={jobId ?? 'ready'} type="file" accept=".zip,application/zip" disabled={readOnly || upload.isPending || jobRunning} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setJobId(null); setHandledJobId(null); setUploadProgress(0); upload.reset(); }} className="mt-3 block max-w-full text-xs text-slate-600 file:mr-3 file:rounded-full file:border-0 file:bg-brand-700 file:px-4 file:py-2 file:font-bold file:text-white" /></span></label>
+                        <label className="block"><span className="mb-2 block text-sm font-bold text-slate-700">ไฟล์ข้อมูล</span><span className="grid min-h-32 place-items-center rounded-2xl border border-dashed border-brand-300 bg-brand-50 px-4 py-6 text-center"><FileZip size={32} weight="duotone" className="text-brand-700" /><span className="mt-2 max-w-full truncate text-sm font-bold text-slate-800">{file?.name ?? 'เลือกไฟล์ ZIP'}</span><input key={jobId ?? 'ready'} type="file" accept=".zip,application/zip" disabled={writesBlocked} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setJobId(null); setHandledJobId(null); setUploadProgress(0); upload.reset(); }} className="mt-3 block max-w-full text-xs text-slate-600 file:mr-3 file:rounded-full file:border-0 file:bg-brand-700 file:px-4 file:py-2 file:font-bold file:text-white" /></span></label>
                         <Field label="ภาคเรียน"><input required pattern="(?:[12]/25[0-9]{2}|25[0-9]{2}/[12])" value={term} onChange={(event) => setTerm(event.target.value)} disabled={readOnly} className={inputClass} placeholder="1/2569" /></Field>
                         <MutationError error={upload.error ?? remove.error ?? exportZip.error} />
-                        {importJob.isError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-800">อ่านสถานะการนำเข้าไม่สำเร็จ ระบบอาจยังทำงานอยู่ กรุณารอสักครู่แล้วรีเฟรชหน้า</p>}
-                        {loading && <div role="status" aria-live="polite" className="overflow-hidden rounded-2xl border border-brand-200 bg-gradient-to-br from-brand-50 to-sky-50 p-4 shadow-sm"><div className="flex items-start gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-full bg-white text-brand-700 shadow-sm"><CircleNotch size={25} weight="bold" className="animate-spin" /></span><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-3"><p className="font-bold text-slate-950">{upload.isPending ? 'กำลังอัปโหลดไฟล์ ZIP' : jobStatus === 'queued' ? 'ไฟล์อยู่ในคิวนำเข้า' : 'กำลังตรวจสอบและนำเข้าข้อมูล'}</p><strong className="text-sm text-brand-800">{currentProgress}%</strong></div><p className="mt-1 text-sm leading-6 text-slate-600">{upload.isPending ? `กำลังส่ง ${file?.name ?? 'ไฟล์ข้อมูล'} ไปยังเซิร์ฟเวอร์ กรุณาอย่าปิดหน้านี้` : importJob.data?.data.message ?? 'กำลังเริ่มงานเบื้องหลังอัตโนมัติ กรุณารอสักครู่'}</p>{!upload.isPending && (importJob.data?.data.total_rows ?? 0) > 0 && <p className="mt-1 text-xs font-semibold text-slate-500">ประมวลผล {Number(importJob.data?.data.processed_rows ?? 0).toLocaleString('th-TH')} / {Number(importJob.data?.data.total_rows ?? 0).toLocaleString('th-TH')} แถว{importJob.data?.data.current_table ? ` · ${importJob.data.data.current_table}` : ''}</p>}</div></div><div className="mt-3 h-2 overflow-hidden rounded-full bg-white"><div className="h-full rounded-full bg-brand-600 transition-[width] duration-500" style={{ width: `${currentProgress}%` }} /></div></div>}
-                        {jobStatus === 'failed' && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-800">{importJob.data?.data.message}</p>}
-                        {jobStatus === 'completed' && importJob.data?.data.result && <div role="status" className="rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm font-bold text-brand-800"><p>นำเข้าสำเร็จ {importJob.data.data.result.table_count.toLocaleString('th-TH')} ตาราง รวม {importJob.data.data.result.row_count.toLocaleString('th-TH')} แถว เปิดใช้งานแล้ว และลบชุดเก่า {importJob.data.data.result.replaced_batch_count ?? 0} ชุด</p>{importJob.data.data.result.validation_summary?.learning_transfer?.registrations !== undefined && <p className="mt-1">กู้คืนทะเบียน {importJob.data.data.result.validation_summary.learning_transfer.registrations.toLocaleString('th-TH')} รายการ สมุดคะแนน {importJob.data.data.result.validation_summary.learning_transfer.scorebooks ?? 0} ชุด และคะแนน {Number(importJob.data.data.result.validation_summary.learning_transfer.entries ?? 0).toLocaleString('th-TH')} ช่องแล้ว</p>}</div>}
-                        <button type="submit" disabled={readOnly || !file || loading || remove.isPending} className={`${primaryButton} w-full py-3`}>{loading ? <CircleNotch size={18} weight="bold" className="animate-spin" /> : <UploadSimple size={18} weight="bold" />}{upload.isPending ? 'กำลังอัปโหลด กรุณารอ' : jobRunning ? 'กำลังนำเข้า กรุณารอ' : 'ตรวจสอบและเริ่มนำเข้า'}</button>
+                        {checkingJob && <p role="status" className="text-sm">กำลังตรวจสอบงานนำเข้าล่าสุดของคุณ</p>}
+                        {importJob.isError && (
+                            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-800">
+                                <p>อ่านสถานะการนำเข้าไม่สำเร็จ งานเดิมอาจยังทำอยู่ กรุณาตรวจสอบสถานะก่อนส่งไฟล์ซ้ำ</p>
+                                <button type="button" className="mt-2 min-h-10 underline" disabled={importJob.isFetching} onClick={() => void importJob.refetch()}>ตรวจสอบสถานะอีกครั้ง</button>
+                            </div>
+                        )}
+                        {!file && importJob.data?.meta.expired === true && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-bold text-amber-900">ไม่พบสถานะงานล่าสุดหรือสถานะหมดอายุแล้ว กรุณาตรวจสอบชุดข้อมูลปัจจุบันก่อนส่งไฟล์อีกครั้ง</p>}
+                        {loading && <div role="status" aria-live="polite" className="overflow-hidden rounded-2xl border border-brand-200 bg-gradient-to-br from-brand-50 to-sky-50 p-4 shadow-sm"><div className="flex items-start gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-full bg-white text-brand-700 shadow-sm"><CircleNotch size={25} weight="bold" className="animate-spin" /></span><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-3"><p className="font-bold text-slate-950">{upload.isPending ? 'กำลังอัปโหลดไฟล์ ZIP' : jobStatus === 'queued' ? 'ไฟล์อยู่ในคิวนำเข้า' : 'กำลังตรวจสอบและนำเข้าข้อมูล'}</p><strong className="text-sm text-brand-800">{currentProgress}%</strong></div><p className="mt-1 text-sm leading-6 text-slate-600">{upload.isPending ? `กำลังส่ง ${file?.name ?? 'ไฟล์ข้อมูล'} ไปยังเซิร์ฟเวอร์ กรุณาอย่าปิดหน้านี้` : job?.message ?? 'กำลังเริ่มงานเบื้องหลังอัตโนมัติ กรุณารอสักครู่'}</p>{!upload.isPending && (job?.total_rows ?? 0) > 0 && <p className="mt-1 text-xs font-semibold text-slate-500">ประมวลผล {Number(job?.processed_rows ?? 0).toLocaleString('th-TH')} / {Number(job?.total_rows ?? 0).toLocaleString('th-TH')} แถว{job?.current_table ? ` · ${job.current_table}` : ''}</p>}</div></div><div className="mt-3 h-2 overflow-hidden rounded-full bg-white"><div className="h-full rounded-full bg-brand-600 transition-[width] duration-500" style={{ width: `${currentProgress}%` }} /></div></div>}
+                        {jobStatus === 'failed' && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-800">งานนำเข้าล่าสุดของคุณไม่สำเร็จ · {job?.message}</p>}
+                        {jobStatus === 'completed' && (
+                            <div role="status" className="rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm font-bold text-brand-800">
+                                <p>งานล่าสุดของคุณนำเข้าสำเร็จ{job?.result && ` ${job.result.table_count.toLocaleString('th-TH')} ตาราง รวม ${job.result.row_count.toLocaleString('th-TH')} แถว ลบชุดเก่า ${job.result.replaced_batch_count ?? 0} ชุด`}</p>
+                                {job?.result?.batch_key && <p className="mt-1 break-all">ชุดข้อมูล {job.result.batch_key}</p>}
+                                {job?.result?.validation_summary?.learning_transfer?.registrations !== undefined && <p className="mt-1">กู้คืนทะเบียน {job.result.validation_summary.learning_transfer.registrations.toLocaleString('th-TH')} รายการ สมุดคะแนน {job.result.validation_summary.learning_transfer.scorebooks ?? 0} ชุด และคะแนน {Number(job.result.validation_summary.learning_transfer.entries ?? 0).toLocaleString('th-TH')} ช่องแล้ว</p>}
+                                {(job?.result?.warning_count ?? 0) > 0 && <p className="mt-1">การลบข้อมูลชุดเก่ามีคำเตือน กรุณาติดต่อผู้ดูแลระบบเพื่อตรวจสอบ</p>}
+                            </div>
+                        )}
+                        <button type="submit" disabled={!file || writesBlocked} className={`${primaryButton} w-full py-3`}>{loading ? <CircleNotch size={18} weight="bold" className="animate-spin" /> : <UploadSimple size={18} weight="bold" />}{upload.isPending ? 'กำลังอัปโหลด กรุณารอ' : jobRunning ? 'กำลังนำเข้า กรุณารอ' : 'ตรวจสอบและเริ่มนำเข้า'}</button>
                         <p className="text-xs leading-5 text-slate-500">รองรับ ZIP ไม่เกิน 90 MB ระบบปฏิเสธ path อันตราย, symbolic link และ ZIP bomb เมื่อชุดใหม่ผ่านครบทุกขั้น ระบบจะเปิดใช้ชุดใหม่และลบตาราง ZIP และไฟล์ DBF/FPT ชุดเดิมโดยอัตโนมัติ หากชุดใหม่ไม่สมบูรณ์ ชุดเดิมจะยังใช้งานต่อ</p>
                     </form>
                 </Panel>

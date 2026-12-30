@@ -65,6 +65,7 @@ export type GenericReportPayload = {
     groups: number;
     terms?: string[];
     selected_term?: string | null;
+    applied_filters?: Record<string, string>;
     rows: GenericReportRow[];
 };
 
@@ -127,6 +128,37 @@ export type StatisticCrossTabPayload = {
     filter_options?: Record<string, unknown[]>;
     applied_filters?: Record<string, string>;
 };
+
+export type WorkspaceRequest = {
+    run: number;
+    report: StatisticReportDefinition;
+    term: string;
+    district: string;
+    group: string;
+    groupLabel: string;
+    configuration: StatisticAxisConfiguration;
+    ageRanges: string;
+};
+
+export type WorkspaceResult = { request: WorkspaceRequest; crossTab: StatisticCrossTabPayload };
+
+// A refetch can retain successful data, including while offline or after a failed retry.
+export function currentStatisticsResult(request: WorkspaceRequest | null, query: {
+    data?: WorkspaceResult;
+    isSuccess: boolean;
+    isPlaceholderData: boolean;
+    fetchStatus: 'idle' | 'fetching' | 'paused';
+}): WorkspaceResult | null {
+    if (!request || !query.isSuccess || query.isPlaceholderData || query.fetchStatus !== 'idle') return null;
+    return query.data?.request === request ? query.data : null;
+}
+
+export function matchesStatisticsFilters(request: WorkspaceRequest, crossTab: StatisticCrossTabPayload): boolean {
+    if (crossTab.selected_term !== request.term && (crossTab.selected_term != null || crossTab.rows.length > 0)) return false;
+    if (crossTab.applied_filters === undefined) return true;
+    const group = crossTab.applied_filters.group ?? '';
+    return group === request.group || (!!request.group && group === request.groupLabel);
+}
 
 export const statisticReports: StatisticReportDefinition[] = [
     { id: 1, label: 'รายงานจำนวนนักศึกษาเข้าใหม่', source: 'new-students' },
@@ -390,6 +422,7 @@ export function genericPayloadToCrossTab(
         column_categories: columnKeys.map((key) => ({ key, label: categoryLabel(key) })),
         terms: payload.terms ?? [],
         selected_term: payload.selected_term ?? null,
+        applied_filters: payload.applied_filters,
         summary: {
             registered_students: sourceEntities.size,
             row_count: rowItems.length,
@@ -496,6 +529,7 @@ export function buildStatisticsCrossTabSheets(
     term: string,
     district: string,
     crossTab: StatisticCrossTabPayload,
+    groupLabel?: string,
 ): ExcelSheet[] {
     const rowAxis = crossTab.row_categories.map((category) => category.label).join(' › ');
     const columnAxis = crossTab.column_categories.map((category) => category.label).join(' › ');
@@ -527,6 +561,7 @@ export function buildStatisticsCrossTabSheets(
                 ['รายงาน', `${report.id}. ${report.label}`],
                 ['พื้นที่ข้อมูล', district],
                 ['ภาคเรียน', term || '-'],
+                ...(groupLabel ? [['กลุ่มเรียน', groupLabel]] : []),
                 ['แกนตั้ง', rowAxis || '-'],
                 ['แกนนอน', columnAxis || '-'],
                 ['ชุดแถวที่แสดง', crossTab.summary.row_count],

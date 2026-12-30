@@ -1,3 +1,4 @@
+import { AdminDialog } from './AdminDialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
     ArrowSquareOut,
@@ -133,9 +134,13 @@ export function AdminAnnouncementsPage() {
         meta: { notification: { success: editing === 'new' ? 'สร้างประกาศเรียบร้อยแล้ว' : 'แก้ไขประกาศเรียบร้อยแล้ว' } },
         mutationFn: () => {
             const formData = buildFormData(draft);
-            return editing === 'new'
-                ? sendFeatureData<Announcement>('/api/v1/admin/announcements', 'POST', formData)
-                : sendFeatureData<Announcement>(`/api/v1/admin/announcements/${(editing as Announcement).id}`, 'PATCH', formData);
+            const base = '/api/v1/admin/announcements';
+            if (editing === 'new') return sendFeatureData<Announcement>(base, 'POST', formData);
+            if (!editing) throw new Error('กรุณาเลือกประกาศที่ต้องการแก้ไข');
+
+            // PHP 8.3 only parses multipart fields and files on POST.
+            formData.set('_method', 'PATCH');
+            return sendFeatureData<Announcement>(`${base}/${editing.id}`, 'POST', formData);
         },
         onSuccess: async () => {
             setEditing(null);
@@ -312,93 +317,91 @@ export function AdminAnnouncementsPage() {
             </Panel>
 
             {editing && (
-                <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/55 p-3 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="announcement-form-title" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditing(null); }}>
-                    <section className="my-auto w-full max-w-3xl overflow-hidden rounded-3xl border border-white/70 bg-white shadow-2xl">
-                        <header className="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-brand-50 to-sky-50 px-5 py-4 sm:px-6">
+                <AdminDialog titleId="announcement-form-title" onClose={() => setEditing(null)} className="my-auto w-full max-w-3xl overflow-hidden rounded-3xl border border-white/70 bg-white shadow-2xl">
+                    <header className="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-brand-50 to-sky-50 px-5 py-4 sm:px-6">
+                        <div>
+                            <h2 id="announcement-form-title" className="text-xl font-black text-slate-950">{editing === 'new' ? 'สร้างประกาศใหม่' : 'แก้ไขประกาศ'}</h2>
+                            <p className="mt-1 text-sm leading-6 text-slate-500">ข้อความจะแสดงเป็นตัวอักษรธรรมดา สามารถแนบรูปภาพและลิงก์ตารางสอบได้</p>
+                        </div>
+                        <button type="button" onClick={() => setEditing(null)} className="grid size-9 shrink-0 place-items-center rounded-full bg-white text-slate-500 shadow-sm hover:text-slate-950" aria-label="ปิด"><X size={18} weight="bold" /></button>
+                    </header>
+                    <form onSubmit={submit} className="max-h-[78vh] overflow-y-auto p-5 sm:p-6">
+                        <div className="grid gap-4">
+                            <Field label="หัวข้อประกาศ"><input required maxLength={160} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} className={inputClass} placeholder="เช่น แจ้งกำหนดการสอบปลายภาค" autoFocus /></Field>
+                            <Field label="ข้อความประกาศ" hint={`${draft.message.length.toLocaleString('th-TH')} / 4,000 ตัวอักษร`}><textarea required maxLength={4000} rows={5} value={draft.message} onChange={(event) => setDraft({ ...draft, message: event.target.value })} className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm leading-6 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-100" placeholder="ระบุรายละเอียดที่ต้องการให้นักศึกษาทราบ" /></Field>
+
+                            {/* Image upload */}
                             <div>
-                                <h2 id="announcement-form-title" className="text-xl font-black text-slate-950">{editing === 'new' ? 'สร้างประกาศใหม่' : 'แก้ไขประกาศ'}</h2>
-                                <p className="mt-1 text-sm leading-6 text-slate-500">ข้อความจะแสดงเป็นตัวอักษรธรรมดา สามารถแนบรูปภาพและลิงก์ตารางสอบได้</p>
+                                <span className="mb-1.5 block text-sm font-bold text-slate-700">รูปภาพประกอบ (ไม่บังคับ)</span>
+                                {previewImageUrl ? (
+                                    <ImagePreview src={previewImageUrl} onRemove={removeImage} />
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={() => imageInputRef.current?.click()}
+                                        className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-sm font-bold text-slate-500 transition hover:border-brand-400 hover:text-brand-700"
+                                    >
+                                        <UploadSimple size={20} weight="bold" />
+                                        คลิกเพื่ออัปโหลดรูปภาพ
+                                    </button>
+                                )}
+                                <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => handleImageSelect(event.target.files)} className="hidden" />
+                                <span className="mt-1.5 block text-xs leading-5 text-slate-500">JPG, PNG หรือ WebP ขนาดไม่เกิน 4 MB</span>
                             </div>
-                            <button type="button" onClick={() => setEditing(null)} className="grid size-9 shrink-0 place-items-center rounded-full bg-white text-slate-500 shadow-sm hover:text-slate-950" aria-label="ปิด"><X size={18} weight="bold" /></button>
-                        </header>
-                        <form onSubmit={submit} className="max-h-[78vh] overflow-y-auto p-5 sm:p-6">
-                            <div className="grid gap-4">
-                                <Field label="หัวข้อประกาศ"><input required maxLength={160} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} className={inputClass} placeholder="เช่น แจ้งกำหนดการสอบปลายภาค" autoFocus /></Field>
-                                <Field label="ข้อความประกาศ" hint={`${draft.message.length.toLocaleString('th-TH')} / 4,000 ตัวอักษร`}><textarea required maxLength={4000} rows={5} value={draft.message} onChange={(event) => setDraft({ ...draft, message: event.target.value })} className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm leading-6 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-100" placeholder="ระบุรายละเอียดที่ต้องการให้นักศึกษาทราบ" /></Field>
 
-                                {/* Image upload */}
-                                <div>
-                                    <span className="mb-1.5 block text-sm font-bold text-slate-700">รูปภาพประกอบ (ไม่บังคับ)</span>
-                                    {previewImageUrl ? (
-                                        <ImagePreview src={previewImageUrl} onRemove={removeImage} />
-                                    ) : (
-                                        <button
-                                            type="button"
-                                            onClick={() => imageInputRef.current?.click()}
-                                            className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-sm font-bold text-slate-500 transition hover:border-brand-400 hover:text-brand-700"
-                                        >
-                                            <UploadSimple size={20} weight="bold" />
-                                            คลิกเพื่ออัปโหลดรูปภาพ
-                                        </button>
+                            <div className="grid gap-4 sm:grid-cols-[0.65fr_1.35fr]">
+                                <Field label="ข้อความบนปุ่ม"><input maxLength={60} value={draft.button_label} onChange={(event) => setDraft({ ...draft, button_label: event.target.value })} className={inputClass} placeholder="ดูรายละเอียด" disabled={draft.button_url === ''} /></Field>
+                                <Field label="ลิงก์ของปุ่ม (ไม่บังคับ)" hint="ต้องขึ้นต้นด้วย https:// หรือ http://"><input type="url" maxLength={2048} value={draft.button_url} onChange={(event) => setDraft({ ...draft, button_url: event.target.value, button_label: draft.button_label || 'ดูรายละเอียด' })} className={inputClass} placeholder="https://example.com/details" /></Field>
+                            </div>
+
+                            {/* Exam link toggle */}
+                            <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-4">
+                                <input type="checkbox" checked={draft.show_exam_link} onChange={(event) => setDraft({ ...draft, show_exam_link: event.target.checked })} className="mt-0.5 size-5 accent-sky-700" />
+                                <span>
+                                    <strong className="flex items-center gap-1.5 text-sm text-slate-900"><CalendarCheck size={17} weight="bold" className="text-sky-700" /> แสดงปุ่มลิงก์ตารางสอบ</strong>
+                                    <span className="mt-0.5 block text-xs leading-5 text-slate-500">นักศึกษาจะเห็นปุ่ม "ดูตารางสอบ" ที่ลิงก์ไปตารางสอบของตัวเองโดยอัตโนมัติ</span>
+                                </span>
+                            </label>
+
+                            <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                                <input type="checkbox" checked={draft.is_active} onChange={(event) => setDraft({ ...draft, is_active: event.target.checked })} className="mt-0.5 size-5 accent-brand-700" />
+                                <span><strong className="block text-sm text-slate-900">เปิดแสดงให้นักศึกษาทันที</strong><span className="mt-0.5 block text-xs leading-5 text-slate-500">ถ้ามีประกาศอื่นกำลังแสดง ระบบจะปิดรายการเดิมให้อัตโนมัติ</span></span>
+                            </label>
+
+                            {/* Preview */}
+                            <div className="rounded-2xl border border-brand-100 bg-brand-50/50 p-4">
+                                <p className="text-xs font-bold text-brand-700">ตัวอย่างป๊อปอัป</p>
+                                {previewImageUrl && <img src={previewImageUrl} alt="" className="mt-2 h-32 w-full rounded-xl object-cover" />}
+
+                                <div className="mt-3 flex flex-col gap-2">
+                                    {draft.button_url && (
+                                        <span className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-brand-700 px-3 py-2 text-xs font-bold text-white">
+                                            <ArrowSquareOut size={15} /> {draft.button_label || 'ดูรายละเอียด'}
+                                        </span>
                                     )}
-                                    <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => handleImageSelect(event.target.files)} className="hidden" />
-                                    <span className="mt-1.5 block text-xs leading-5 text-slate-500">JPG, PNG หรือ WebP ขนาดไม่เกิน 4 MB</span>
-                                </div>
-
-                                <div className="grid gap-4 sm:grid-cols-[0.65fr_1.35fr]">
-                                    <Field label="ข้อความบนปุ่ม"><input maxLength={60} value={draft.button_label} onChange={(event) => setDraft({ ...draft, button_label: event.target.value })} className={inputClass} placeholder="ดูรายละเอียด" disabled={draft.button_url === ''} /></Field>
-                                    <Field label="ลิงก์ของปุ่ม (ไม่บังคับ)" hint="ต้องขึ้นต้นด้วย https:// หรือ http://"><input type="url" maxLength={2048} value={draft.button_url} onChange={(event) => setDraft({ ...draft, button_url: event.target.value, button_label: draft.button_label || 'ดูรายละเอียด' })} className={inputClass} placeholder="https://example.com/details" /></Field>
-                                </div>
-
-                                {/* Exam link toggle */}
-                                <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-4">
-                                    <input type="checkbox" checked={draft.show_exam_link} onChange={(event) => setDraft({ ...draft, show_exam_link: event.target.checked })} className="mt-0.5 size-5 accent-sky-700" />
-                                    <span>
-                                        <strong className="flex items-center gap-1.5 text-sm text-slate-900"><CalendarCheck size={17} weight="bold" className="text-sky-700" /> แสดงปุ่มลิงก์ตารางสอบ</strong>
-                                        <span className="mt-0.5 block text-xs leading-5 text-slate-500">นักศึกษาจะเห็นปุ่ม "ดูตารางสอบ" ที่ลิงก์ไปตารางสอบของตัวเองโดยอัตโนมัติ</span>
-                                    </span>
-                                </label>
-
-                                <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                                    <input type="checkbox" checked={draft.is_active} onChange={(event) => setDraft({ ...draft, is_active: event.target.checked })} className="mt-0.5 size-5 accent-brand-700" />
-                                    <span><strong className="block text-sm text-slate-900">เปิดแสดงให้นักศึกษาทันที</strong><span className="mt-0.5 block text-xs leading-5 text-slate-500">ถ้ามีประกาศอื่นกำลังแสดง ระบบจะปิดรายการเดิมให้อัตโนมัติ</span></span>
-                                </label>
-
-                                {/* Preview */}
-                                <div className="rounded-2xl border border-brand-100 bg-brand-50/50 p-4">
-                                    <p className="text-xs font-bold text-brand-700">ตัวอย่างป๊อปอัป</p>
-                                    {previewImageUrl && <img src={previewImageUrl} alt="" className="mt-2 h-32 w-full rounded-xl object-cover" />}
-                                    
-                                    <div className="mt-3 flex flex-col gap-2">
-                                        {draft.button_url && (
-                                            <span className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-brand-700 px-3 py-2 text-xs font-bold text-white">
-                                                <ArrowSquareOut size={15} /> {draft.button_label || 'ดูรายละเอียด'}
+                                    <div className={`grid gap-2 ${draft.show_exam_link ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                                        {draft.show_exam_link && (
+                                            <span className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-sky-100 px-3 py-2 text-xs font-bold text-sky-800">
+                                                <CalendarCheck size={15} weight="bold" /> ดูตารางสอบ
                                             </span>
                                         )}
-                                        <div className={`grid gap-2 ${draft.show_exam_link ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                                            {draft.show_exam_link && (
-                                                <span className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-sky-100 px-3 py-2 text-xs font-bold text-sky-800">
-                                                    <CalendarCheck size={15} weight="bold" /> ดูตารางสอบ
-                                                </span>
-                                            )}
-                                            <span className="inline-flex min-h-10 items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 shadow-sm">
-                                                รับทราบ
-                                            </span>
-                                        </div>
+                                        <span className="inline-flex min-h-10 items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 shadow-sm">
+                                            รับทราบ
+                                        </span>
                                     </div>
-
-                                    <h3 className="mt-3 text-lg font-black text-slate-950">{draft.title || 'หัวข้อประกาศ'}</h3>
-                                    <p className="mt-1 whitespace-pre-line text-sm leading-6 text-slate-600">{draft.message || 'รายละเอียดประกาศจะแสดงตรงนี้'}</p>
                                 </div>
-                                {save.error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-800">{save.error.message}</p>}
+
+                                <h3 className="mt-3 text-lg font-black text-slate-950">{draft.title || 'หัวข้อประกาศ'}</h3>
+                                <p className="mt-1 whitespace-pre-line text-sm leading-6 text-slate-600">{draft.message || 'รายละเอียดประกาศจะแสดงตรงนี้'}</p>
                             </div>
-                            <div className="mt-6 flex justify-end gap-2 border-t border-slate-100 pt-5">
-                                <button type="button" onClick={() => setEditing(null)} className={secondaryButton}>ยกเลิก</button>
-                                <button type="submit" disabled={save.isPending} className={primaryButton}><FloppyDisk size={17} weight="bold" /> {save.isPending ? 'กำลังบันทึก' : 'บันทึกประกาศ'}</button>
-                            </div>
-                        </form>
-                    </section>
-                </div>
+                            {save.error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-800">{save.error.message}</p>}
+                        </div>
+                        <div className="mt-6 flex justify-end gap-2 border-t border-slate-100 pt-5">
+                            <button type="button" onClick={() => setEditing(null)} className={secondaryButton}>ยกเลิก</button>
+                            <button type="submit" disabled={save.isPending} className={primaryButton}><FloppyDisk size={17} weight="bold" /> {save.isPending ? 'กำลังบันทึก' : 'บันทึกประกาศ'}</button>
+                        </div>
+                    </form>
+                </AdminDialog>
             )}
         </div>
     );

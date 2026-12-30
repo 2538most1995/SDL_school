@@ -1,5 +1,11 @@
 # Performance Audit
 
+## Admin directory and import status
+
+`GET /api/v1/admin/users` returns 25 accounts per page by default. A role count query supplies the unfiltered totals. Queries with search text count filtered rows separately. The server orders results by role, first name and ID before pagination. The UI waits 350 ms after the last edit before sending a search. Substring and JSON group searches may still scan the authorized rows. No indexes were added.
+
+Import status is cached for 24 hours after the last update. A separate key for each sender and district points to the latest submission for 48 hours. The browser looks it up when the page opens, then polls that job every 2.5 seconds while queued or processing. Terminal states stop polling. The API and worker must share the same persistent cache.
+
 ## Imported final-exam averages (2026-12-08)
 
 The scorebook requests this report when its dialog opens. SQL selects the authorized identities and the registered term aliases in the district's latest successful batch. It narrows score reads by the selected raw term values and streams only the columns required for duplicate selection and average calculation. The service keeps the candidates for one learner and one set of totals per term, level and subject. It sends aggregate rows without individual student fields and reads neither full scorebook pages nor student profiles. The report uses the existing import schema and indexes.

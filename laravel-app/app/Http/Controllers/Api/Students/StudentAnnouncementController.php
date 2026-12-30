@@ -103,7 +103,7 @@ final class StudentAnnouncementController extends Controller
 
         $params['signature'] = $this->signatureFor($params);
 
-        return "{$basePath}/api/v1/learning/exam-schedule/view?" . http_build_query($params);
+        return "{$basePath}/api/v1/learning/exam-schedule/view?".http_build_query($params);
     }
 
     /** @param array<string, mixed> $query */
@@ -119,7 +119,7 @@ final class StudentAnnouncementController extends Controller
 
         return hash_hmac(
             'sha256',
-            'exam-schedule:' . http_build_query($payload),
+            'exam-schedule:'.http_build_query($payload),
             (string) config('app.key'),
         );
     }

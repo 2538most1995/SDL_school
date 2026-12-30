@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Announcement;
+use App\Support\ApplicationBasePath;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -225,8 +227,7 @@ final class AnnouncementController extends Controller
         ];
     }
 
-    /** @return \Illuminate\Http\UploadedFile|null */
-    private function validatedImage(Request $request): ?\Illuminate\Http\UploadedFile
+    private function validatedImage(Request $request): ?UploadedFile
     {
         if (! $request->hasFile('image')) {
             return null;
@@ -244,7 +245,7 @@ final class AnnouncementController extends Controller
         return $validated['image'];
     }
 
-    private function storeImage(Announcement $announcement, \Illuminate\Http\UploadedFile $file): void
+    private function storeImage(Announcement $announcement, UploadedFile $file): void
     {
         $path = $file->store("announcements/districts/{$announcement->district_id}", 'local');
 
@@ -297,7 +298,7 @@ final class AnnouncementController extends Controller
     {
         $imageUrl = null;
         if (filled($announcement->image_path)) {
-            $basePath = \App\Support\ApplicationBasePath::resolve($request);
+            $basePath = ApplicationBasePath::resolve($request);
             $imageUrl = "{$basePath}/api/v1/admin/announcements/{$announcement->id}/image";
         }
 

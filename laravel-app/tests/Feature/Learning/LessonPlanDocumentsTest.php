@@ -628,4 +628,3 @@ final class LessonPlanDocumentsTest extends TestCase
         $this->assertNull($updatedRow->word_path);
     }
 }
-

@@ -140,6 +140,7 @@ final class ImportExportTest extends TestCase
         $this->seedLearning($this->district->id);
         $bytes = $this->download();
         $destination = District::create(['name' => 'ปลายทางมีข้อมูล', 'code' => 'export-conflict']);
+        $previous = $this->importBytes(File::get($this->archivePath()), $destination->id)['batch_key'];
         DB::table('learning_scorebooks')->insert([
             'district_id' => $destination->id, 'created_by' => $this->admin->id, 'academic_term' => '1/2569',
             'subject_code' => 'TEST01', 'subject_name' => 'คะแนนเดิม', 'education_level' => 1, 'group_code' => 'G1',
@@ -153,7 +154,10 @@ final class ImportExportTest extends TestCase
         }
         $this->assertSame($tables, DB::getSchemaBuilder()->getTableListing());
         $this->assertDatabaseMissing('learning_course_registrations', ['district_id' => $destination->id]);
-        $this->assertDatabaseMissing('import_batches', ['district_id' => $destination->id]);
+        $this->assertSame([$previous], DB::table('import_batches')->where('district_id', $destination->id)->pluck('batch_key')->all());
+        $this->assertSame($previous, ImportedScoreEditService::currentBatch($destination->id));
+        $this->assertDatabaseCount('db_'.$previous.'_1_student', 1);
+        $this->assertFileExists($this->workspace.'/zips/'.$previous.'.zip');
         $this->assertDatabaseHas('learning_scorebooks', ['district_id' => $destination->id, 'subject_name' => 'คะแนนเดิม']);
         $this->assertDatabaseHas('import_batches', ['batch_key' => $this->batch, 'district_id' => $this->district->id]);
     }
@@ -208,6 +212,32 @@ final class ImportExportTest extends TestCase
         $this->assertSame(8, $result['table_count']);
     }
 
+    public function test_failed_final_progress_callback_preserves_the_registered_replacement_and_files(): void
+    {
+        config()->set('system_data.write_enabled', true);
+        $reported = false;
+        $archive = UploadedFile::fake()->createWithContent('replacement.zip', File::get($this->archivePath()));
+        $result = app(LegacyZipImportService::class)->import(
+            $archive, '1/2569', $this->district->id, $this->admin->id, null,
+            function (string $message, int $progress) use (&$reported): void {
+                if ($progress === 100) {
+                    $reported = true;
+                    throw new RuntimeException('Final status unavailable');
+                }
+            },
+        );
+
+        $this->assertTrue($reported);
+        $this->assertSame('active', $result['status']);
+        $this->assertSame(1, $result['replaced_batch_count']);
+        $batch = $result['batch_key'];
+        $this->assertSame($batch, ImportedScoreEditService::currentBatch($this->district->id));
+        $this->assertDatabaseCount('db_'.$batch.'_1_student', 1);
+        $this->assertFileExists($this->workspace.'/zips/'.$batch.'.zip');
+        $this->assertFileExists($this->workspace.'/extracted/'.$batch.'/1/STUDENT.FPT');
+        $this->assertDatabaseMissing('import_batches', ['batch_key' => $this->batch]);
+    }
+
     public function test_uploaded_transfer_restores_scores_through_the_import_queue(): void
     {
         $this->seedLearning($this->district->id);
@@ -227,6 +257,11 @@ final class ImportExportTest extends TestCase
             ->assertJsonPath('data.result.validation_summary.learning_transfer.registrations', 1)
             ->assertJsonPath('data.result.validation_summary.learning_transfer.scorebooks', 1)
             ->assertJsonPath('data.result.validation_summary.learning_transfer.entries', 4);
+        $this->getJson('/api/v1/admin/imports/jobs/latest')
+            ->assertOk()
+            ->assertJsonPath('data.status', 'completed')
+            ->assertJsonPath('data.result.batch_key', ImportedScoreEditService::currentBatch($destination->id))
+            ->assertJsonMissingPath('data.actor_id');
         $this->assertDatabaseHas('learning_course_registrations', ['district_id' => $destination->id, 'student_code' => '0000000001']);
         $this->assertDatabaseCount('jobs', 0);
     }

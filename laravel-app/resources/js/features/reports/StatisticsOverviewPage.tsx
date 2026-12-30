@@ -1,6 +1,7 @@
-import { useDataLoading } from '../../hooks/useDataLoading';
+import { useSelectedDistrictId } from '../../lib/districtSelection';
+import { downloadExcel } from '../../lib/excel';
 import { ExcelFileIcon } from '../../components/FileTypeIcon';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
     Books,
     Buildings,
@@ -21,11 +22,11 @@ import {
     UsersThree,
     X,
 } from '@phosphor-icons/react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
 import { QueryError, QuerySkeleton } from '../../components/QueryState';
-import { useDemoRole } from '../../context/DemoRoleContext';
+import { useDemoRole, type DemoRole } from '../../context/DemoRoleContext';
 import { ApiError, apiGet } from '../../lib/api';
 import { showErrorAlert, showSuccessAlert } from '../../lib/feedback';
 import type { PortalData } from '../../types';
@@ -41,6 +42,10 @@ import {
     categoriesForReport,
     configurationForReportResult,
     createDefaultAxisConfiguration,
+    currentStatisticsResult,
+    matchesStatisticsFilters,
+    type WorkspaceRequest,
+    type WorkspaceResult,
     genericPayloadToCrossTab,
     normalizeAxisConfiguration,
     reportById,
@@ -60,14 +65,6 @@ import {
     type StatisticReportId,
 } from './statisticsWorkspace';
 
-type WorkspaceRequest = {
-    report: StatisticReportDefinition;
-    term: string;
-    group: string;
-    configuration: StatisticAxisConfiguration;
-    ageRanges: string;
-};
-type WorkspaceResponse = { crossTab: StatisticCrossTabPayload; selectedTerm: string | null };
 type CurrentUser = { districts: Array<{ id: number; name: string; code: string }> };
 type FilterOption = { value: string | number; label: string };
 type StatisticsPreference = StatisticAxisConfiguration & {
@@ -255,8 +252,6 @@ function OverviewStudentListDialog({
 }) {
     const [searchTerm, setSearchTerm] = useState('');
     const [examFilter, setExamFilter] = useState<'all' | 'taken' | 'eligible'>('all');
-    const [isExporting, setIsExporting] = useState(false);
-    useDataLoading(isExporting);
     const [subjectStudent, setSubjectStudent] = useState<{ code: string; name: string; level: string; group: string } | null>(null);
 
     if (!cellInfo) return null;
@@ -289,11 +284,9 @@ function OverviewStudentListDialog({
         );
     });
 
-    const exportExcel = async () => {
-        if (filteredStudents.length === 0 || isExporting) return;
-        setIsExporting(true);
+    const exportExcel = () => {
+        if (filteredStudents.length === 0) return;
         try {
-            const { downloadExcel } = await import('../../lib/excel');
             const sheetData = filteredStudents.map((s, i) => {
                 const row: Array<string | number> = [
                     i + 1,
@@ -353,8 +346,6 @@ function OverviewStudentListDialog({
             ]);
         } catch (error) {
             showErrorAlert(error instanceof Error ? error.message : 'ไม่สามารถส่งออก Excel ได้');
-        } finally {
-            setIsExporting(false);
         }
     };
 
@@ -389,12 +380,12 @@ function OverviewStudentListDialog({
                     <div className="flex items-center gap-2">
                         <button
                             type="button"
-                            onClick={() => void exportExcel()}
-                            disabled={isExporting || students.length === 0}
+                            onClick={exportExcel}
+                            disabled={filteredStudents.length === 0}
                             className="inline-flex h-10 items-center gap-2 rounded-xl border border-brand-700 bg-white px-3 text-sm font-bold text-brand-800 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
                         >
                             <ExcelFileIcon size={18} />
-                            {isExporting ? 'กำลังส่งออก...' : 'ส่งออก Excel'}
+                            ส่งออก Excel
                         </button>
                         <button
                             type="button"
@@ -619,10 +610,11 @@ function OverviewStudentListDialog({
     );
 }
 
-function ReportPreviewDialog({ report, district, term, crossTab, onClose }: { report: StatisticReportDefinition; district: string; term: string; crossTab: StatisticCrossTabPayload; onClose: () => void }) {
+function ReportPreviewDialog({ result, onClose }: { result: WorkspaceResult; onClose: () => void }) {
+    const { request: { report, district, term, groupLabel }, crossTab } = result;
     return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[2px]" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="report-preview-title" className="statistics-print-surface max-h-[calc(100dvh-2rem)] w-full max-w-6xl overflow-y-auto rounded-[24px] border border-white/70 bg-white shadow-[0_30px_100px_rgb(2_6_23_/_0.35)]">
-            <header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-200 bg-white/95 px-5 py-4 backdrop-blur sm:px-7"><div><p className="text-xs font-black uppercase tracking-[0.15em] text-brand-700">ตัวอย่างก่อนพิมพ์</p><h2 id="report-preview-title" className="mt-1 text-xl font-black text-slate-950">{report.label}</h2><p className="mt-1 text-sm text-slate-500">{district} · ภาคเรียน {term || '-'}</p></div><button type="button" onClick={onClose} className="grid size-10 shrink-0 place-items-center rounded-xl border border-slate-200 text-slate-600 transition-[transform,background-color] duration-150 hover:bg-slate-100 active:scale-[0.97]" aria-label="ปิดตัวอย่าง"><X size={20} weight="bold" /></button></header>
+            <header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-200 bg-white/95 px-5 py-4 backdrop-blur sm:px-7"><div><p className="text-xs font-black uppercase tracking-[0.15em] text-brand-700">ตัวอย่างก่อนพิมพ์</p><h2 id="report-preview-title" className="mt-1 text-xl font-black text-slate-950">{report.label}</h2><p className="mt-1 text-sm text-slate-500">{district} · ภาคเรียน {term} · {groupLabel}</p></div><button type="button" onClick={onClose} className="grid size-10 shrink-0 place-items-center rounded-xl border border-slate-200 text-slate-600 transition-[transform,background-color] duration-150 hover:bg-slate-100 active:scale-[0.97]" aria-label="ปิดตัวอย่าง"><X size={20} weight="bold" /></button></header>
             <div className="p-5 sm:p-7"><CrossTabResultTable crossTab={crossTab} /><div className="mt-5 flex justify-end gap-2 print:hidden"><ActionButton onClick={onClose}>ปิด</ActionButton><ActionButton tone="primary" onClick={() => window.print()}><Printer size={18} weight="bold" />พิมพ์รายงาน</ActionButton></div></div>
         </section>
     </div>;
@@ -670,7 +662,7 @@ function ReportFormatDialog({ report, initialConfiguration, initialOrientation, 
     </div>;
 }
 
-async function loadWorkspace(request: WorkspaceRequest, signal?: AbortSignal): Promise<WorkspaceResponse> {
+async function loadWorkspace(request: WorkspaceRequest, signal?: AbortSignal): Promise<StatisticCrossTabPayload> {
     const params = new URLSearchParams();
     if (request.term) params.set('term', request.term);
     if (request.group) params.set('group', request.group);
@@ -680,18 +672,18 @@ async function loadWorkspace(request: WorkspaceRequest, signal?: AbortSignal): P
         params.set('view', 'student');
         const response = await getFeatureDataWithDemo<RegistrationStudentReportPayload>(`/api/v1/reports/students/registration-statistics?${params.toString()}`, { ...emptyGenericPayload, rows: [] }, signal);
         const crossTab = genericPayloadToCrossTab(registrationStudentsToGeneric(response.data), request.configuration);
-        return { crossTab, selectedTerm: response.data.selected_term ?? request.term };
+        return crossTab;
     }
     if (request.report.source === 'registration-statistics') {
         request.configuration.vertical.forEach((category) => params.append('row_categories[]', category));
         request.configuration.horizontal.forEach((category) => params.append('column_categories[]', category));
         const response = await getFeatureDataWithDemo<StatisticCrossTabPayload>(`/api/v1/reports/students/registration-statistics?${params.toString()}`, emptyCrossTabPayload, signal);
-        return { crossTab: response.data, selectedTerm: response.data.selected_term ?? request.term };
+        return response.data;
     }
     if (request.report.id >= 6) {
         if (request.report.source === 'age-statistics') params.set('age_ranges', request.ageRanges);
         const response = await getFeatureDataWithDemo<GenericReportPayload>(`/api/v1/reports/statistics/${request.report.source}?${params.toString()}`, emptyGenericPayload, signal);
-        return { crossTab: genericPayloadToCrossTab(response.data, configurationForReportResult(request.report, request.configuration)), selectedTerm: response.data.selected_term ?? request.term };
+        return genericPayloadToCrossTab(response.data, configurationForReportResult(request.report, request.configuration));
     }
     const endpoint = request.report.source === 'new-students'
         ? '/api/v1/reports/new-students'
@@ -702,7 +694,7 @@ async function loadWorkspace(request: WorkspaceRequest, signal?: AbortSignal): P
                 : '/api/v1/reports/transfers';
     const response = await getFeatureDataWithDemo<GenericReportPayload>(`${endpoint}?${params.toString()}`, emptyGenericPayload, signal);
     const crossTab = genericPayloadToCrossTab(response.data, request.configuration);
-    return { crossTab, selectedTerm: response.data.selected_term ?? request.term };
+    return crossTab;
 }
 
 function getHistoricalTerms(latestTerm?: string | null, count: number = 10): string[] {
@@ -725,10 +717,15 @@ function getHistoricalTerms(latestTerm?: string | null, count: number = 10): str
 }
 
 export function StatisticsOverviewPage() {
+    const { role } = useDemoRole();
+    const districtId = useSelectedDistrictId();
+    return <StatisticsWorkspace key={`${role}:${districtId}`} role={role} districtId={districtId} />;
+}
+
+function StatisticsWorkspace({ role, districtId }: { role: DemoRole; districtId: string | null }) {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
-    const { role } = useDemoRole();
-    const districtId = window.localStorage.getItem('sena-district-id');
+    const run = useRef(0);
     const [reportId, setReportId] = useState<StatisticReportId>(1);
     const [termStart, setTermStart] = useState('');
     const [group, setGroup] = useState('');
@@ -762,9 +759,22 @@ export function StatisticsOverviewPage() {
         meta: { notification: { success: false, error: false } },
         mutationFn: (value: StatisticsPreference) => sendFeatureData<StatisticsPreference>('/api/v1/settings/statistics-report', 'PUT', value).then((response) => response.data),
     });
-    const workspace = useQuery({ queryKey: ['statistics-workspace', role, districtId, request], queryFn: ({ signal }) => loadWorkspace(request!, signal), enabled: request !== null, retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2, placeholderData: keepPreviousData });
-
-    useEffect(() => { setRequest(null); setGroup(''); setSelectedCell(null); setPreviewOpen(false); }, [role, districtId]);
+    const workspace = useQuery({
+        queryKey: ['statistics-workspace', role, districtId, request],
+        queryFn: async ({ signal }): Promise<WorkspaceResult> => {
+            if (!request) throw new Error('กรุณาเลือกเงื่อนไขรายงาน');
+            const crossTab = await loadWorkspace(request, signal);
+            if (!matchesStatisticsFilters(request, crossTab)) {
+                throw new ApiError('ข้อมูลที่ได้รับไม่ตรงกับภาคเรียนหรือกลุ่มที่เลือก กรุณาประมวลผลอีกครั้ง', 422);
+            }
+            return { request, crossTab };
+        },
+        enabled: request !== null,
+        // Each submission owns its request object, even when repeating the same filters.
+        structuralSharing: false,
+        gcTime: 0,
+        retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
+    });
 
     const historicalTerms = useMemo(() => {
         const current = portal.data?.analytics.current_term;
@@ -776,6 +786,7 @@ export function StatisticsOverviewPage() {
         if (!preference.data || preference.data.report !== selectedReport.source) return;
         setAxisConfiguration(normalizeAxisConfiguration(selectedReport, preference.data));
         setOrientation(preference.data.orientation);
+        setRequest(null);
     }, [preference.data, selectedReport]);
     useEffect(() => { if (!formatOpen && !previewOpen && !selectedCell) return undefined; const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') { setFormatOpen(false); setPreviewOpen(false); setSelectedCell(null); } }; const previousOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden'; window.addEventListener('keydown', onKeyDown); return () => { document.body.style.overflow = previousOverflow; window.removeEventListener('keydown', onKeyDown); }; }, [formatOpen, previewOpen, selectedCell]);
 
@@ -783,16 +794,28 @@ export function StatisticsOverviewPage() {
     const districtName = selectedDistrict?.name ?? portal.data?.viewer.district ?? '-';
     const districtCode = selectedDistrict?.code ?? districtId ?? '-';
     const groupOptions = ((directoryOptions.data?.meta as { filter_options?: { groups?: FilterOption[] } } | undefined)?.filter_options?.groups ?? []);
-    const selectedGroupLabel = groupOptions.find((option) => String(option.value) === group)?.label ?? group;
-    const crossTab = workspace.data?.crossTab ?? emptyCrossTabPayload;
+    const selectedGroupLabel = group
+        ? groupOptions.find((option) => String(option.value) === group)?.label ?? group
+        : role === 'teacher' ? 'เฉพาะกลุ่มที่รับผิดชอบ' : 'ทุกกลุ่มเรียน';
+    const result = currentStatisticsResult(request, workspace);
+    const crossTab = result?.crossTab ?? emptyCrossTabPayload;
+    const hasProcessedResult = result !== null;
+    const outputReady = result !== null && crossTab.rows.length > 0;
+    const processing = workspace.fetchStatus !== 'idle';
+
+    useEffect(() => {
+        if (!outputReady) {
+            setSelectedCell(null);
+            setPreviewOpen(false);
+        }
+    }, [outputReady]);
     const totalStudents = portal.data?.analytics.totals.students ?? 0;
     const resultTotal = crossTab.summary.registered_students;
     const verticalSummary = axisConfiguration.vertical.map((key) => statisticCategories.find((category) => category.key === key)?.label).filter(Boolean).join(' › ');
     const horizontalSummary = axisConfiguration.horizontal.map((key) => statisticCategories.find((category) => category.key === key)?.label).filter(Boolean).join(' › ');
     const unprocessedCrossTab = useMemo(() => emptyCrossTabFor(axisConfiguration), [axisConfiguration]);
     const canExport = canExportRegistrationStatistics(role);
-    const processedReport = request?.report ?? selectedReport;
-    const hasProcessedResult = request !== null && workspace.isSuccess;
+    const processedReport = result?.request.report ?? selectedReport;
     const clearProcessedResult = () => { setRequest(null); setValidationMessage(''); };
     const changeReport = (nextId: StatisticReportId) => { setReportId(nextId); setAxisConfiguration(createDefaultAxisConfiguration()); setOrientation('vertical'); clearProcessedResult(); };
 
@@ -803,14 +826,23 @@ export function StatisticsOverviewPage() {
         const normalized = normalizeAxisConfiguration(selectedReport, axisConfiguration);
         const vertical = supportedCategoryKeys(normalized.vertical);
         const horizontal = supportedCategoryKeys(normalized.horizontal);
-        setRequest({ report: selectedReport, term: termStart, group, configuration: { vertical, horizontal }, ageRanges });
+        setRequest({
+            run: ++run.current,
+            report: selectedReport,
+            term: termStart,
+            district: districtName,
+            group,
+            groupLabel: selectedGroupLabel,
+            configuration: { vertical, horizontal },
+            ageRanges,
+        });
     };
 
-    const exportExcel = async () => {
-        if (!request || crossTab.rows.length === 0 || !canExport) return;
+    const exportExcel = () => {
+        if (!result || !outputReady || !canExport) return;
+        const { report, term, district, groupLabel } = result.request;
         try {
-            const { downloadExcel } = await import('../../lib/excel');
-            downloadExcel(`รายงานสถิติ-${processedReport.id}-${request.term}`, buildStatisticsCrossTabSheets(processedReport, request.term, districtName, crossTab));
+            downloadExcel(`รายงานสถิติ-${report.id}-${term}`, buildStatisticsCrossTabSheets(report, term, district, result.crossTab, groupLabel));
             showSuccessAlert('จัดทำไฟล์ Excel เรียบร้อยแล้ว');
         }
         catch (error) { showErrorAlert(error instanceof Error ? error.message : 'ไม่สามารถจัดทำไฟล์ Excel ได้'); }
@@ -828,7 +860,7 @@ export function StatisticsOverviewPage() {
             <InformationCard label="นักศึกษาในพื้นที่" value={`${totalStudents.toLocaleString('th-TH')} คน`} detail={role === 'teacher' ? 'เฉพาะกลุ่มเรียนที่รับผิดชอบ' : districtName} icon={UsersThree} tone="sky" />
             <InformationCard label="กลุ่มเรียน" value={`${portal.data.analytics.totals.groups.toLocaleString('th-TH')} กลุ่ม`} detail="อยู่ในขอบเขตข้อมูลปัจจุบัน" icon={Buildings} tone="emerald" />
             <InformationCard label="ภาคเรียนข้อมูลล่าสุด" value={portal.data.analytics.current_term ?? '-'} detail="ใช้เป็นค่าเริ่มต้นของรายงาน" icon={CalendarBlank} tone="amber" />
-            <InformationCard label="ผลประมวลผลล่าสุด" value={workspace.isError ? 'ไม่สำเร็จ' : workspace.isFetching ? 'กำลังโหลด' : hasProcessedResult ? `${resultTotal.toLocaleString('th-TH')} คน` : '-'} detail={workspace.isError ? 'ตรวจสอบแหล่งข้อมูลแล้วลองใหม่' : hasProcessedResult ? processedReport.label : 'ยังไม่ได้ประมวลผล'} icon={ChartBar} tone="rose" />
+            <InformationCard label="ผลประมวลผลล่าสุด" value={workspace.isError ? 'ไม่สำเร็จ' : processing ? 'กำลังโหลด' : hasProcessedResult ? `${resultTotal.toLocaleString('th-TH')} คน` : '-'} detail={workspace.isError ? 'ตรวจสอบแหล่งข้อมูลแล้วลองใหม่' : hasProcessedResult ? processedReport.label : 'ยังไม่ได้ประมวลผล'} icon={ChartBar} tone="rose" />
         </section>
         <section aria-labelledby="statistics-filter-title" className="rounded-[24px] border border-slate-200 bg-white shadow-sm shadow-slate-200/60">
             <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:p-6">
@@ -843,12 +875,12 @@ export function StatisticsOverviewPage() {
                 </div>
                 <div className="flex flex-col justify-between gap-6">
                     <div><h2 className="flex items-center gap-2 text-sm font-black text-slate-800"><ChartBar size={19} className="text-brand-700" weight="duotone" />ระดับการแสดงผล</h2><div className="mt-3 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-sm font-black text-emerald-800"><span className="size-2 rounded-full bg-emerald-500" />ระดับสถานศึกษา/อำเภอ</div><p className="mt-2 text-xs text-slate-500">ใช้ข้อมูลของอำเภอที่เลือกและขอบเขตกลุ่มของผู้ใช้งาน</p><div className="mt-4 grid gap-2 rounded-xl border border-brand-100 bg-brand-50/70 px-4 py-3 text-sm text-brand-950"><p><strong className="font-black text-indigo-800">แกนตั้ง:</strong> {verticalSummary || 'ยังไม่ได้เลือก'}</p><p><strong className="font-black text-sky-800">แกนนอน:</strong> {horizontalSummary || 'ยังไม่ได้เลือก'}</p></div></div>
-                    <div><div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3"><ActionButton tone="primary" onClick={processReport} disabled={workspace.isFetching}><Play size={19} weight="fill" />{workspace.isFetching ? 'กำลังประมวลผล...' : 'ประมวลผล'}</ActionButton><ActionButton disabled={!hasProcessedResult || crossTab.rows.length === 0} onClick={() => setPreviewOpen(true)}><FileText size={19} weight="duotone" />ตัวอย่างก่อนพิมพ์</ActionButton><ActionButton tone="success" disabled={!canExport || !hasProcessedResult || crossTab.rows.length === 0} onClick={() => void exportExcel()}><ExcelFileIcon size={19} />บันทึกเป็น Excel</ActionButton><ActionButton onClick={() => setFormatOpen(true)}><GearSix size={19} weight="duotone" />ตั้งค่ารูปแบบ</ActionButton><ActionButton disabled={!hasProcessedResult || crossTab.rows.length === 0} onClick={() => setPreviewOpen(true)}><Printer size={19} weight="duotone" />พิมพ์</ActionButton><ActionButton tone="danger" onClick={() => navigate('/app')}><SignOut size={19} weight="duotone" />ออก</ActionButton></div>{!canExport && <p className="mt-3 text-xs text-slate-500">การส่งออก Excel เปิดให้ครูและผู้ดูแลอำเภอตามนโยบายสิทธิ์เดิม ส่วนการดูและพิมพ์ยังใช้งานได้ตามปกติ</p>}</div>
+                    <div><div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3"><ActionButton tone="primary" onClick={processReport} disabled={processing || preference.isFetching || savePreference.isPending}><Play size={19} weight="fill" />{processing ? 'กำลังประมวลผล...' : 'ประมวลผล'}</ActionButton><ActionButton disabled={!outputReady} onClick={() => setPreviewOpen(true)}><FileText size={19} weight="duotone" />ตัวอย่างก่อนพิมพ์</ActionButton><ActionButton tone="success" disabled={!canExport || !outputReady} onClick={exportExcel}><ExcelFileIcon size={19} />บันทึกเป็น Excel</ActionButton><ActionButton onClick={() => setFormatOpen(true)}><GearSix size={19} weight="duotone" />ตั้งค่ารูปแบบ</ActionButton><ActionButton disabled={!outputReady} onClick={() => setPreviewOpen(true)}><Printer size={19} weight="duotone" />พิมพ์</ActionButton><ActionButton tone="danger" onClick={() => navigate('/app')}><SignOut size={19} weight="duotone" />ออก</ActionButton></div>{!canExport && <p className="mt-3 text-xs text-slate-500">การส่งออก Excel เปิดให้ครูและผู้ดูแลอำเภอตามนโยบายสิทธิ์เดิม ส่วนการดูและพิมพ์ยังใช้งานได้ตามปกติ</p>}</div>
                 </div>
             </div>
         </section>
         {validationMessage && <div role="alert" className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-950"><Info size={20} weight="fill" className="mt-0.5 shrink-0 text-amber-600" /><div><strong className="font-black">ยังประมวลผลรายงานนี้ไม่ได้</strong><p className="mt-0.5 leading-6">{validationMessage}</p></div></div>}
-        <section aria-labelledby="statistics-result-title" className="rounded-[24px] border border-slate-200 bg-white p-5 shadow-sm shadow-slate-200/60 lg:p-6"><div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><h2 id="statistics-result-title" className="flex items-center gap-2 text-lg font-black text-slate-950"><Rows size={21} className="text-brand-700" weight="duotone" />ผลการประมวลผลแบบสองแกน</h2><p className="mt-1 text-sm text-slate-500">{request ? `${processedReport.label} · ${districtName} · ภาคเรียน ${workspace.data?.selectedTerm ?? request.term}${request.group ? ` · กลุ่ม ${selectedGroupLabel}` : ''}` : 'ยังไม่มีข้อมูล กรุณาตั้งค่าทั้งสองแกนและกดปุ่มประมวลผล'}</p></div>{hasProcessedResult && crossTab.rows.length > 0 && <div className="flex flex-wrap gap-2 text-xs font-bold"><span className="rounded-full bg-indigo-50 px-3 py-1.5 text-indigo-800">{crossTab.summary.row_count} ชุดแถว × {crossTab.summary.column_count} ชุดคอลัมน์</span><span className="rounded-full bg-emerald-50 px-3 py-1.5 text-emerald-800">สูงสุด {largestCell && largestRow && largestColumn ? `${largestRow.label} × ${largestColumn.label} ${largestCell.count.toLocaleString('th-TH')} คน` : '-'}</span></div>}</div>{workspace.isFetching && <QuerySkeleton rows={6} />}{workspace.isError && <><p role="alert" className="mb-3 text-sm font-semibold text-rose-700">{workspace.error instanceof ApiError ? Object.values(workspace.error.errors).flat().join(" · ") || workspace.error.message : "ไม่สามารถประมวลผลรายงานได้"}</p><QueryError onRetry={() => workspace.refetch()} /></>}{!workspace.isFetching && !workspace.isError && <CrossTabResultTable crossTab={hasProcessedResult ? crossTab : unprocessedCrossTab} onSelectCell={hasProcessedResult ? setSelectedCell : undefined} />}</section>
+        <section aria-labelledby="statistics-result-title" className="rounded-[24px] border border-slate-200 bg-white p-5 shadow-sm shadow-slate-200/60 lg:p-6"><div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><h2 id="statistics-result-title" className="flex items-center gap-2 text-lg font-black text-slate-950"><Rows size={21} className="text-brand-700" weight="duotone" />ผลการประมวลผลแบบสองแกน</h2><p className="mt-1 text-sm text-slate-500">{request ? `${request.report.label} · ${request.district} · ภาคเรียน ${request.term} · ${request.groupLabel}` : 'ยังไม่มีข้อมูล กรุณาตั้งค่าทั้งสองแกนและกดปุ่มประมวลผล'}</p></div>{outputReady && <div className="flex flex-wrap gap-2 text-xs font-bold"><span className="rounded-full bg-indigo-50 px-3 py-1.5 text-indigo-800">{crossTab.summary.row_count} ชุดแถว × {crossTab.summary.column_count} ชุดคอลัมน์</span><span className="rounded-full bg-emerald-50 px-3 py-1.5 text-emerald-800">สูงสุด {largestCell && largestRow && largestColumn ? `${largestRow.label} × ${largestColumn.label} ${largestCell.count.toLocaleString('th-TH')} คน` : '-'}</span></div>}</div>{processing && <QuerySkeleton rows={6} />}{workspace.isError && <><p role="alert" className="mb-3 text-sm font-semibold text-rose-700">{workspace.error instanceof ApiError ? Object.values(workspace.error.errors).flat().join(" · ") || workspace.error.message : "ไม่สามารถประมวลผลรายงานได้"}</p><QueryError onRetry={() => workspace.refetch()} /></>}{!processing && !workspace.isError && <CrossTabResultTable crossTab={hasProcessedResult ? crossTab : unprocessedCrossTab} onSelectCell={hasProcessedResult ? setSelectedCell : undefined} />}</section>
         {formatOpen && <ReportFormatDialog report={selectedReport} initialConfiguration={axisConfiguration} initialOrientation={orientation} onClose={() => setFormatOpen(false)} onSave={(nextConfiguration, nextOrientation) => {
             const normalized = normalizeAxisConfiguration(selectedReport, nextConfiguration);
             savePreference.mutate({ report: selectedReport.source, ...normalized, orientation: nextOrientation, saved: true }, {
@@ -865,7 +897,7 @@ export function StatisticsOverviewPage() {
                 onError: (error) => showErrorAlert(error instanceof Error ? error.message : 'ไม่สามารถบันทึกรูปแบบรายงานได้'),
             });
         }} />}
-        {previewOpen && request && <ReportPreviewDialog report={processedReport} district={districtName} term={workspace.data?.selectedTerm ?? request.term} crossTab={crossTab} onClose={() => setPreviewOpen(false)} />}
-        {selectedCell && <OverviewStudentListDialog cellInfo={selectedCell} term={workspace.data?.selectedTerm ?? request?.term ?? termStart} report={processedReport} onClose={() => setSelectedCell(null)} />}
+        {previewOpen && outputReady && <ReportPreviewDialog result={result} onClose={() => setPreviewOpen(false)} />}
+        {selectedCell && outputReady && <OverviewStudentListDialog cellInfo={selectedCell} term={result.request.term} report={result.request.report} onClose={() => setSelectedCell(null)} />}
     </div>;
 }

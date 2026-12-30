@@ -83,6 +83,7 @@ final class ImportController extends Controller
             ]);
 
             $districtId = (int) $request->attributes->get('district_id');
+            $userId = (int) $request->user()->id;
             $jobId = (string) Str::uuid();
             $stagingPath = $archive->storeAs("import-queue/{$districtId}", $jobId.'.zip', 'local');
             abort_if($stagingPath === false, 500, 'ไม่สามารถบันทึกไฟล์รอนำเข้าในพื้นที่ดิสก์ได้');
@@ -95,7 +96,10 @@ final class ImportController extends Controller
                 'queued_at' => now()->toIso8601String(),
                 'updated_at' => now()->toIso8601String(),
             ];
-            Cache::put(ProcessLegacyZipImport::cacheKey($jobId), $status, now()->addDay());
+            Cache::put(ProcessLegacyZipImport::cacheKey($jobId), [...$status, 'actor_id' => $userId], now()->addDay());
+            // Only a new submission may change this pointer. An older worker may finish later.
+            // Keep the ID longer than the status so a reload can explain an expired result.
+            Cache::put(ProcessLegacyZipImport::latestKey($districtId, $userId), $jobId, now()->addDays(2));
 
             $this->ensureJobsQueueTablesExist();
 
@@ -107,7 +111,7 @@ final class ImportController extends Controller
                     basename($archive->getClientOriginalName()),
                     (string) $validated['academic_term'],
                     $districtId,
-                    (int) $request->user()->id,
+                    $userId,
                     $request->ip(),
                 )->onConnection($queueConnection);
             } catch (Throwable $dispatchError) {
@@ -118,13 +122,14 @@ final class ImportController extends Controller
                     basename($archive->getClientOriginalName()),
                     (string) $validated['academic_term'],
                     $districtId,
-                    (int) $request->user()->id,
+                    $userId,
                     $request->ip(),
                 );
             }
 
             $this->kickImportQueue($jobId, $queueConnection);
             $status = Cache::get(ProcessLegacyZipImport::cacheKey($jobId), $status);
+            unset($status['actor_id']);
 
             return response()->json(['data' => $status, 'meta' => [
                 'source' => 'system_database',
@@ -141,12 +146,36 @@ final class ImportController extends Controller
         }
     }
 
+    public function latest(Request $request): JsonResponse
+    {
+        $key = ProcessLegacyZipImport::latestKey((int) $request->attributes->get('district_id'), (int) $request->user()->id);
+        $job = config('system_data.enabled') ? Cache::get($key) : null;
+        $status = is_string($job) ? $this->readJob($request, $job) : null;
+
+        return response()->json(['data' => $status, 'meta' => [
+            'expired' => $job !== null && $status === null,
+        ]])->header('Cache-Control', 'private, no-store');
+    }
+
+    /** @return array<string, mixed>|null */
+    private function readJob(Request $request, string $job): ?array
+    {
+        abort_unless(config('system_data.enabled') && Str::isUuid($job), 404);
+        $status = Cache::get(ProcessLegacyZipImport::cacheKey($job));
+        if (! is_array($status)) {
+            return null;
+        }
+        abort_unless((int) ($status['district_id'] ?? 0) === (int) $request->attributes->get('district_id'), 403);
+        abort_unless((int) ($status['actor_id'] ?? 0) === (int) $request->user()->id, 403);
+        unset($status['actor_id']);
+
+        return $status;
+    }
+
     public function status(Request $request, string $job): JsonResponse
     {
-        abort_unless(Str::isUuid($job), 404);
-        $status = Cache::get(ProcessLegacyZipImport::cacheKey($job));
-        abort_unless(is_array($status), 404, 'ไม่พบสถานะงานนำเข้า');
-        abort_unless((int) ($status['district_id'] ?? 0) === (int) $request->attributes->get('district_id'), 403);
+        $status = $this->readJob($request, $job);
+        abort_if($status === null, 404, 'ไม่พบสถานะงานนำเข้า');
         if (($status['status'] ?? null) === 'queued') {
             $this->kickImportQueue($job, (string) config('system_data.import_queue_connection', 'database'));
         }
@@ -154,7 +183,7 @@ final class ImportController extends Controller
         return response()->json(['data' => $status, 'meta' => [
             'source' => 'system_database',
             'read_only' => false,
-        ]]);
+        ]])->header('Cache-Control', 'private, no-store');
     }
 
     public function export(Request $request, string $batch, LearningTransferService $transfer): StreamedResponse

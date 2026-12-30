@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { strFromU8, unzipSync } from 'fflate';
 import { createExcelFileBytes } from '../../resources/js/lib/excel.ts';
 import {
@@ -9,8 +10,10 @@ import {
     configurationForReportResult,
     categoriesForOrientation,
     createDefaultAxisConfiguration,
+    currentStatisticsResult,
     genericPayloadToCrossTab,
     genericPayloadToStatisticRows,
+    matchesStatisticsFilters,
     normalizeAxisConfiguration,
     registrationPayloadsToStatisticRows,
     reportById,
@@ -21,6 +24,74 @@ import {
     statisticReports,
     summarizeStatisticRows,
 } from '../../resources/js/features/reports/statisticsWorkspace.ts';
+
+test('a previous success cannot supply a report while processing, paused, changed or failed', () => {
+    const request = { run: 1, term: '2/2568', group: '' };
+    const data = { request, crossTab: { selected_term: request.term, rows: [{}] } };
+    const query = { data, isSuccess: true, isPlaceholderData: false, fetchStatus: 'idle' };
+    assert.equal(currentStatisticsResult(request, query), data);
+    assert.equal(currentStatisticsResult(null, query), null);
+    for (const overrides of [
+        { fetchStatus: 'fetching' }, { fetchStatus: 'paused' }, { isPlaceholderData: true },
+        { isSuccess: false }, { data: undefined },
+    ]) {
+        assert.equal(currentStatisticsResult(request, { ...query, ...overrides }), null);
+    }
+    for (const next of [{ term: '1/2568' }, { group: 'A' }, { run: 2 }]) {
+        assert.equal(currentStatisticsResult({ ...request, ...next }, query), null);
+    }
+});
+
+test('a delayed second report exports only its own filtered totals after a successful retry', async (t) => {
+    const client = new QueryClient();
+    const first = { run: 1, report: reportById(2), district: 'พื้นที่ทดสอบ', term: '2/2568', group: '', groupLabel: 'ทุกกลุ่มเรียน' };
+    const next = { ...first, run: 2, term: '1/2568', group: 'A', groupLabel: 'กลุ่ม A' };
+    function response(request, count) {
+        const rows = Array.from({ length: count }, (_, id) => ({ id: String(id), group: 'ประถมศึกษา · กลุ่ม A' }));
+        return { request, crossTab: genericPayloadToCrossTab({
+            selected_term: request.term, rows, applied_filters: request.group ? { group: request.groupLabel } : {},
+        }, createDefaultAxisConfiguration()) };
+    }
+    const options = (request, queryFn) => ({
+        queryKey: ['statistics-workspace', 'admin', 'district', request],
+        queryFn, retry: false, structuralSharing: false, gcTime: 0,
+    });
+    const observer = new QueryObserver(client, options(first, () => response(first, 8)));
+    const unsubscribe = observer.subscribe(() => {});
+    t.after(() => { unsubscribe(); client.clear(); });
+    const original = await observer.refetch();
+    assert.equal(currentStatisticsResult(first, original).crossTab.summary.registered_students, 8);
+
+    let fail;
+    const delayed = new Promise((_, reject) => { fail = reject; });
+    observer.setOptions(options(next, () => delayed));
+    const pending = observer.refetch();
+    assert.equal(currentStatisticsResult(next, observer.getCurrentResult()), null);
+    fail(new Error('test interruption'));
+    assert.equal(currentStatisticsResult(next, await pending), null);
+
+    observer.setOptions(options(next, () => response(next, 2)));
+    const result = currentStatisticsResult(next, await observer.refetch());
+    const { report, term, district, groupLabel } = result.request;
+    assert.ok(matchesStatisticsFilters(next, result.crossTab));
+    const sheets = buildStatisticsCrossTabSheets(report, term, district, result.crossTab, groupLabel);
+    assert.equal(sheets[0].rows.at(-1).at(-1), 2);
+    const metadata = Object.fromEntries(sheets[1].rows);
+    assert.equal(metadata['ภาคเรียน'], '1/2568');
+    assert.equal(metadata['กลุ่มเรียน'], 'กลุ่ม A');
+    assert.equal(metadata['รวมผู้เรียนทั้งหมด (ไม่ซ้ำ)'], 2);
+});
+
+test('statistics responses must agree with the requested term and the applied group', () => {
+    const request = { term: '1/2568', group: 'A', groupLabel: 'กลุ่ม A' };
+    const crossTab = { selected_term: request.term, applied_filters: { group: 'A' }, rows: [{}] };
+    assert.ok(matchesStatisticsFilters(request, crossTab));
+    assert.ok(!matchesStatisticsFilters(request, { ...crossTab, selected_term: '2/2568' }));
+    assert.ok(!matchesStatisticsFilters(request, { ...crossTab, selected_term: null }));
+    assert.ok(!matchesStatisticsFilters(request, { ...crossTab, applied_filters: { group: 'B' } }));
+    assert.ok(!matchesStatisticsFilters(request, { ...crossTab, applied_filters: {} }));
+    assert.ok(matchesStatisticsFilters(request, { ...crossTab, applied_filters: undefined }));
+});
 
 test('statistics workspace exposes only reports backed by a real source', () => {
     assert.equal(statisticReports.length, 10);

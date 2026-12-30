@@ -11,7 +11,7 @@
     <meta name="emotion-insertion-point" content="">
     <meta name="app-base-path" content="{{ $appBasePath }}">
     <meta name="theme-color" content="#0c7656">
-    <title>SDL School</title>
+    <title>{{ request()->routeIs('login') ? 'เข้าสู่ระบบ | SDL School' : 'SDL School' }}</title>
     @viteReactRefresh
     @vite(['resources/css/app.css', 'resources/js/app.tsx'])
 </head>

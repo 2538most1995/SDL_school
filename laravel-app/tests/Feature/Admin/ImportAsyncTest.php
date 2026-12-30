@@ -54,11 +54,54 @@ final class ImportAsyncTest extends TestCase
 
             $jobId = (string) $response->json('data.job_id');
             $this->assertStringContainsString('นำเข้าข้อมูลไม่สำเร็จ', (string) $response->json('data.message'));
+            $this->getJson('/api/v1/admin/imports/jobs/latest')
+                ->assertOk()->assertJsonPath('data.job_id', $jobId)
+                ->assertJsonPath('data.status', 'failed')->assertJsonMissingPath('data.actor_id');
             $this->assertDatabaseCount('jobs', 0);
             Storage::disk('local')->assertMissing("import-queue/{$district->id}/{$jobId}.zip");
         } finally {
             @unlink($source);
         }
+    }
+
+    public function test_reload_recovers_only_the_current_actors_latest_import_in_the_selected_district(): void
+    {
+        Storage::fake('local');
+        Bus::fake();
+        config()->set('system_data.enabled', true);
+        config()->set('system_data.write_enabled', true);
+        $district = District::create(['name' => 'อำเภอทดสอบ', 'code' => 'resume-import']);
+        $other = District::create(['name' => 'อีกอำเภอหนึ่ง', 'code' => 'other-import']);
+        $owner = User::factory()->create(['role' => 'super_admin', 'district_id' => null]);
+        $colleague = User::factory()->create(['role' => 'admin', 'district_id' => $district->id]);
+        Sanctum::actingAs($owner);
+        $headers = ['X-District-Id' => (string) $district->id];
+        $otherHeaders = ['X-District-Id' => (string) $other->id];
+        $latest = '/api/v1/admin/imports/jobs/latest';
+        $this->getJson($latest, $headers)->assertOk()->assertJsonPath('data', null)->assertJsonPath('meta.expired', false);
+        $submit = fn () => $this->post('/api/v1/admin/imports', [
+            'archive' => UploadedFile::fake()->create('fixture.zip', 1, 'application/zip'),
+            'academic_term' => '1/2569',
+        ], [...$headers, 'Accept' => 'application/json'])->assertAccepted()->assertJsonMissingPath('data.actor_id')->json('data.job_id');
+
+        $first = $submit();
+        $job = $submit();
+        $this->assertNotSame($first, $job);
+        $this->getJson($latest, $headers)->assertOk()->assertJsonPath('data.job_id', $job)->assertJsonPath('data.status', 'queued');
+        $this->getJson($latest, $otherHeaders)->assertOk()->assertJsonPath('data', null);
+        $this->getJson("/api/v1/admin/imports/jobs/{$job}", $otherHeaders)->assertForbidden();
+        Sanctum::actingAs($colleague);
+        $this->getJson($latest, $headers)->assertOk()->assertJsonPath('data', null);
+        $this->getJson("/api/v1/admin/imports/jobs/{$job}", $headers)->assertForbidden();
+        $colleagueJob = $submit();
+        $this->getJson($latest, $headers)->assertOk()->assertJsonPath('data.job_id', $colleagueJob);
+        Sanctum::actingAs($owner);
+        $this->getJson($latest, $headers)->assertOk()->assertJsonPath('data.job_id', $job);
+        Bus::assertDispatchedTimes(ProcessLegacyZipImport::class, 3);
+
+        $this->travel(25)->hours();
+        $this->getJson($latest, $headers)->assertOk()->assertJsonPath('data', null)->assertJsonPath('meta.expired', true);
+        $this->getJson("/api/v1/admin/imports/jobs/{$job}", $headers)->assertNotFound();
     }
 
     public function test_upload_returns_immediately_and_dispatches_import_to_queue(): void

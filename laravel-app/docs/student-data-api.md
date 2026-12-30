@@ -1,6 +1,6 @@
 # Student Data Integration API
 
-API นี้เป็น read-only สำหรับให้ backend ของเว็บไซต์อื่นอ่านข้อมูลนักศึกษาจากชุดนำเข้า ZIP/DBF ล่าสุดที่สำเร็จของอำเภอหนึ่งแห่ง โดยใช้ Bearer token เฉพาะระบบปลายทาง
+backend ของระบบปลายทางใช้ Bearer token เฉพาะระบบเพื่ออ่านข้อมูลนักศึกษาจากชุด ZIP/DBF ที่นำเข้าสำเร็จล่าสุดของอำเภอหนึ่งแห่ง ชุดอ่านข้อมูลนี้เป็น read-only ส่วน SENA Learning และ SENA Care มี endpoint ยืนยันตัวตนด้วย `POST` แยกต่างหากและต้องได้รับสิทธิ์เพิ่มเติม
 
 เลขบัตรประชาชนของนักศึกษา วันเกิด ที่อยู่ เบอร์โทร อีเมล ครอบครัวและ social profile ส่งเฉพาะ endpoint รายบุคคล `/students/{student_code}/profile` ตามคำขอผู้ใช้ endpoint อื่นยังคงข้อมูลขั้นต่ำแบบเดิมและไม่ส่งเลขบัตรประชาชน ทุก endpoint ไม่ส่ง raw/source payload
 
@@ -40,7 +40,11 @@ php artisan system:create-student-api-token system.admin \
 php artisan system:revoke-student-api-token 12
 ```
 
-Token เก็บในฐานข้อมูลเป็น SHA-256 hash เท่านั้น มีอายุสูงสุด 365 วัน ผูกกับอำเภอตั้งแต่สร้าง และใช้ยืนยันตัวตนกับ route ภายใน/admin อื่นไม่ได้
+ฐานข้อมูลเก็บเฉพาะ SHA-256 hash ของ token โดยผูกกับอำเภอตั้งแต่สร้าง ใช้ยืนยันตัวตนกับ route ภายในหรือ admin อื่นไม่ได้
+
+- ค่าเริ่มต้นมีอายุ 90 วัน เปลี่ยนได้ด้วย `--expires-in-days` ตั้งแต่ 1–365 วัน เมื่อถึงเวลาหมดอายุจะได้รับ `401`
+- หากเลือก `--no-expiry` โดยชัดแจ้ง ระบบเก็บ `expires_at` เป็น `NULL` และไม่จำกัดอายุ 365 วัน ใช้ร่วมกับ `--expires-in-days` ไม่ได้ สิทธิ์เดิมที่ออกไปแล้วคงอายุเดิม
+- เมื่อต้องการยุติการเชื่อมต่อ ให้เพิกถอน token โดยตรง ทั้งสองแบบจะได้รับ `401` หลังเพิกถอน และยังต้องผ่านการตรวจเจ้าของบัญชี อำเภอ และสิทธิ์ของแต่ละบริการทุกครั้ง
 
 ## การเรียก API
 
@@ -68,7 +72,7 @@ curl --fail-with-body \
 
 ห้ามส่ง `X-District-Id` หรือ `district_id` เพราะอำเภอถูกกำหนดจาก token ระบบจะตอบ `422` หากพยายามเปลี่ยน scope
 
-## Endpoints
+## Endpoints สำหรับอ่านข้อมูลนักศึกษา
 
 | Method | Endpoint | ข้อมูล |
 | --- | --- | --- |
@@ -81,7 +85,7 @@ curl --fail-with-body \
 | `GET` | `/students/{student_code}/moral` | ผลประเมินคุณธรรม |
 | `GET` | `/students/{student_code}/subjects` | รายวิชาที่ลงทะเบียน |
 
-ทุก endpoint รองรับเฉพาะ `GET`/`HEAD` และคืน `Cache-Control: private, no-store` กับ `Vary: Authorization`
+รายการในตารางนี้รองรับ `GET`/`HEAD` และเมื่อสำเร็จจะคืน `Cache-Control: private, no-store` กับ `Vary: Authorization`
 
 ### ข้อมูลส่วนบุคคล พร้อมเลขบัตรประชาชนของนักศึกษา
 
@@ -310,16 +314,29 @@ Endpoint ข้อมูลการเรียนคืน envelope เดี�
 
 ## Status codes และ rate limit
 
-| Status | ความหมาย |
-| --- | --- |
-| `200` | สำเร็จ รวมถึงกรณีนักศึกษามีอยู่แต่ไม่มีรายการในภาคเรียนที่เลือก |
-| `401` | ไม่มี token, token ผิด, หมดอายุ, ถูกเพิกถอน, client/อำเภอ/บัญชีถูกปิด |
-| `403` | เรียกจาก browser origin แทน backend server-to-server |
-| `404` | ไม่พบนักศึกษาในอำเภอของ token หรือรหัสกำกวม |
-| `422` | parameter ผิดรูปแบบหรือพยายาม override อำเภอ |
-| `429` | เกิน rate limit |
+ทุก endpoint ตรวจ `student-data:read` เจ้าของบัญชีและอำเภอของ client ก่อนตรวจสิทธิ์เฉพาะงาน ใช้ตารางนี้แยกสาเหตุจากขั้นตอนที่ทำอยู่
 
-ค่าเริ่มต้นจำกัด token ผิด `20` ครั้งต่อนาทีต่อ IP ด้วย `STUDENT_DATA_API_AUTH_RATE_LIMIT_PER_MINUTE` และจำกัด token ที่ผ่านแล้ว `60` request ต่อนาทีต่อ API client ด้วย `STUDENT_DATA_API_RATE_LIMIT_PER_MINUTE` Response `429` มี `Retry-After` ให้ระบบปลายทางรอก่อนลองใหม่
+| ขอบเขต | `401` | `403` | `429` และค่าเริ่มต้นต่อนาที |
+| --- | --- | --- | --- |
+| ก่อนเข้าถึงทุกบริการ | ไม่มี token, token ผิด หมดอายุ หรือถูกเพิกถอน ขาด `student-data:read` เจ้าของบัญชีไม่ผ่านเงื่อนไข หรืออำเภอปิด | คำขอมี browser `Origin` | ยืนยัน client ไม่ผ่าน 20 ครั้งต่อ IP แล้วจำกัดคำขอถัดไป |
+| อ่านข้อมูลนักศึกษาและทะเบียนรายวิชา | ตามเงื่อนไขร่วม | ตามเงื่อนไขร่วม | ใช้งบร่วม 60 คำขอต่อ client |
+| SENA Learning · `POST /learning-student-authenticate` | ตามเงื่อนไขร่วม | ขาด `sena-learning:authenticate` | งบแยก 6,000 คำขอต่อ client |
+| SENA Care · `GET /teachers`, `GET /groups` | ตามเงื่อนไขร่วม | ขาด `sena-care:teachers` | ใช้งบร่วม 60 คำขอต่อ client |
+| SENA Care · `POST /teacher-authenticate` | รวมถึงกรณียืนยันบัญชีครูไม่ผ่าน | ขาด `sena-care:authenticate` | ใช้งบร่วม 60 คำขอต่อ client และจำกัดการยืนยันครูที่ผิดพลาด 5 ครั้งต่อบัญชีในอำเภอ และ 60 ครั้งต่อ IP |
+
+เมื่อได้รับ `429` ให้รอตาม `Retry-After` ก่อนลองอีกครั้ง ค่าเริ่มต้นข้างต้นอ้างอิง [การตั้งค่า](../config/system_data.php) และ [ตัวจำกัดอัตรา](../app/Providers/AppServiceProvider.php) แต่ละเครื่องอาจกำหนดต่างกัน จึงควรตรวจค่าที่ผู้ดูแลระบบอนุมัติไว้
+
+| การตั้งค่า | คำขอที่ใช้ |
+| --- | --- |
+| `STUDENT_DATA_API_AUTH_RATE_LIMIT_PER_MINUTE` | การยืนยัน client ไม่ผ่านต่อ IP |
+| `STUDENT_DATA_API_RATE_LIMIT_PER_MINUTE` | งบร่วมต่อ client ของทุกบริการยกเว้นการยืนยันผู้เรียนผ่าน SENA Learning |
+| `LEARNING_AUTH_RATE_LIMIT_PER_MINUTE` | งบต่อ client สำหรับการยืนยันผู้เรียนผ่าน SENA Learning เท่านั้น |
+
+สถานะอื่นที่ใช้ในสัญญา
+
+- `200` สำเร็จ รวมถึงกรณีมีนักศึกษาแต่ไม่มีรายการในภาคเรียนที่เลือก
+- `404` ไม่พบนักศึกษาในอำเภอของ token หรือรหัสกำกวม สำหรับ SENA Learning รวมถึงผู้ที่ไม่ได้กำลังศึกษาและบัญชีนักศึกษาที่ถูกปิด
+- `422` รูปแบบข้อมูลไม่ถูกต้อง หรือพยายามเปลี่ยนอำเภอผ่าน header หรือ query
 
 ## ขอบเขตข้อมูล
 
@@ -331,8 +348,8 @@ Endpoint ข้อมูลการเรียนคืน envelope เดี�
 
 ## เข้าสู่ระบบ SENA Learning
 
-`POST /api/v1/integrations/student-data/learning-student-authenticate` รับ JSON `{"citizen_id":"<13 digits>"}` ผ่าน HTTPS จาก backend เท่านั้น ใช้ Bearer token ที่ออกโดย `php artisan system:create-student-api-token <admin> --name=sena-learning --sena-learning` (super admin ระบุ `--district-code` เพิ่ม) token ต้องมี `student-data:read` และ `sena-learning:authenticate` และจำกัดนักศึกษาเฉพาะอำเภอของ token คืน `data` เฉพาะรหัสนักศึกษา ชื่อ กลุ่ม อำเภอ และระดับ โดยไม่ส่งเลขบัตรคืน ไม่สร้าง session และตอบ 404 เมื่อไม่พบ นักศึกษาไม่ได้กำลังศึกษา ข้อมูลซ้ำ หรือบัญชีถูกปิด จำกัด 60 requests ต่อนาทีต่อ client และส่ง Cache-Control private, no-store ให้ตั้ง token ที่ฝั่ง SENA Learning ใน `config/student_api.php` เป็น `sdl_auth_token` โดยไม่เปิดเผย token
+`POST /api/v1/integrations/student-data/learning-student-authenticate` รับ JSON `{"citizen_id":"<13 digits>"}` ผ่าน HTTPS จาก backend เท่านั้น ใช้ Bearer token ที่ออกโดย `php artisan system:create-student-api-token <admin> --name=sena-learning --sena-learning` (super admin ระบุ `--district-code` เพิ่ม) token ต้องมี `student-data:read` และ `sena-learning:authenticate` จำกัดนักศึกษาเฉพาะอำเภอของ token เมื่อสำเร็จระบบคืน `data` เฉพาะรหัสนักศึกษา ชื่อ กลุ่ม อำเภอ และระดับ โดยไม่ส่งเลขบัตรคืนหรือสร้าง session และส่ง `Cache-Control: private, no-store` ตั้ง token ที่ฝั่ง SENA Learning ใน `config/student_api.php` เป็น `sdl_auth_token` โดยไม่เปิดเผย token
 
-### Learning login burst budget
+### ขอบเขตการทดสอบ SENA Learning
 
-The learning authentication route now has a separate `LEARNING_AUTH_RATE_LIMIT_PER_MINUTE` budget (default6000/minute per client). Directory/export endpoints retain their original budget. Legacy student authentication uses bounded minimal identity queries and retains latest-batch/cohort, duplicate, district and disabled-user checks. The compatibility REGEXP fallback may scan the student table for formatted IDs; no index-only performance claim is made. Tests include1000sequential API requests, not a1000-concurrent-user hosting certification. Deploy with the corresponding SENA admission/backoff changes and retain source protection.
+การยืนยันผู้เรียนตรวจชุดนำเข้าล่าสุด รุ่นนักศึกษา ความซ้ำ อำเภอ และสถานะบัญชี การค้นหาแบบ `REGEXP` เพื่อรองรับรูปแบบเลขประจำตัวเดิมอาจต้องอ่านทั้งตาราง [ชุดทดสอบ API](../tests/Feature/Students/StudentDataIntegrationApiTest.php) มีกรณีเรียก 1,000 ครั้งตามลำดับ ส่วนความจุเมื่อใช้งานพร้อมกันยังต้องวัดในสภาพแวดล้อมปลายทาง ให้ระบบคู่เชื่อมต่อจัดคิวและเว้นช่วงซ้ำตามหัวข้อ Status codes และ rate limit
