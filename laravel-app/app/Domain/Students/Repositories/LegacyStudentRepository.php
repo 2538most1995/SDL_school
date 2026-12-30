@@ -5,6 +5,7 @@ namespace App\Domain\Students\Repositories;
 use App\Domain\Students\Models\Grade;
 use App\Domain\Students\Models\KpchActivity;
 use App\Domain\Students\Models\MoralAssessment;
+use App\Domain\Students\Models\NnetRosterEntry;
 use App\Domain\Students\Models\RegisteredSubject;
 use App\Domain\Students\Models\Student;
 use App\Domain\Students\Support\AcademicTerm;
@@ -26,7 +27,7 @@ use InvalidArgumentException;
  * physical table identifier. The configured `legacy` database user must also have
  * SELECT-only grants as defence in depth.
  */
-final class LegacyStudentRepository implements FinalExamScoreRepository, PaginatedStudentRepository, StudentAuthenticationRepository, StudentProfileRepository, StudentRepository, TermStudentRepository
+final class LegacyStudentRepository implements FinalExamScoreRepository, NnetRosterRepository, PaginatedStudentRepository, StudentAuthenticationRepository, StudentProfileRepository, StudentRepository, TermStudentRepository
 {
     use QueriesFinalExamScores;
     use QueriesStudentDirectory;
@@ -908,19 +909,52 @@ final class LegacyStudentRepository implements FinalExamScoreRepository, Paginat
         return array_values(array_unique(array_filter(array_map(AcademicTerm::normalize(...), $terms))));
     }
 
-    /** @return list<array<string, mixed>> */
-    private function activeStudentRows(LegacyTableSet $set, string $latestTerm, bool $includeRecent = true): array
+    /**
+     * N-NET results can predate the current term. Read only the fields needed to
+     * resolve an identity and its current group, without grade or profile hydration.
+     */
+    public function nnetReportRoster(int $districtId): array
     {
-        $student = $this->identifier($set->student);
-        $grade = $this->identifier($set->grade);
-        $citizenId = $this->citizenIdSql($set);
-        $variants = AcademicTerm::variants($latestTerm);
-        if ($variants === []) {
+        $district = $this->activeDistricts([$districtId])[0] ?? null;
+        if ($district === null) {
             return [];
         }
 
-        $bindings = $variants;
-        $placeholders = implode(',', array_fill(0, count($variants), '?'));
+        $sets = $this->tableSetsForDistrict($districtId, (string) $district['name']);
+        $term = $this->latestTerm($sets);
+        $roster = [];
+        foreach ($sets as $set) {
+            $student = $this->identifier($set->student);
+            $citizen = $this->citizenIdSql($set);
+            [$groupJoin, $groupName] = $this->studentGroupJoin($set);
+            [$current, $bindings] = $this->currentCohortCondition($set, $term);
+            $rows = $this->rows(
+                "SELECT s._perf_id10 AS code, {$citizen} AS citizen_id,
+                        s.grp_code AS group_code, {$groupName} AS group_name,
+                        CASE WHEN {$current} THEN 1 ELSE 0 END AS in_current_cohort
+                 FROM {$student} s {$groupJoin}
+                 WHERE s._perf_id10 IS NOT NULL AND TRIM(s._perf_id10) <> ''",
+                $bindings,
+            );
+            foreach ($rows as $row) {
+                $roster[] = new NnetRosterEntry(
+                    code: trim((string) $row['code']),
+                    districtId: $districtId,
+                    level: $set->level,
+                    groupCode: trim((string) $row['group_code']),
+                    groupName: trim((string) $row['group_name']),
+                    citizenId: $this->validCitizenId((string) $row['citizen_id']),
+                    current: (bool) $row['in_current_cohort'],
+                );
+            }
+        }
+
+        return $roster;
+    }
+
+    /** @return array{string,string} */
+    private function studentGroupJoin(LegacyTableSet $set): array
+    {
         $groupJoin = '';
         $groupName = 's.grp_code';
         if ($set->group !== null) {
@@ -928,8 +962,21 @@ final class LegacyStudentRepository implements FinalExamScoreRepository, Paginat
             $groupJoin = " LEFT JOIN {$group} grp ON grp._perf_grp = s._perf_grp ";
             $groupName = "COALESCE(NULLIF(TRIM(grp.grp_name), ''), s.grp_code)";
         }
-        $selectFields = $this->studentSelectFields($set, $groupName, $citizenId);
 
+        return [$groupJoin, $groupName];
+    }
+
+    /** @return array{string,list<string>} */
+    private function currentCohortCondition(LegacyTableSet $set, ?string $term, bool $includeRecent = true): array
+    {
+        $variants = $term === null ? [] : AcademicTerm::variants($term);
+        if ($variants === []) {
+            return ['1 = 0', []];
+        }
+
+        $student = $this->identifier($set->student);
+        $grade = $this->identifier($set->grade);
+        $placeholders = implode(',', array_fill(0, count($variants), '?'));
         $recentClause = $includeRecent ? " OR EXISTS (
                     SELECT 1 FROM (
                         SELECT recent_student._perf_id10
@@ -941,16 +988,27 @@ final class LegacyStudentRepository implements FinalExamScoreRepository, Paginat
                     WHERE latest_students._perf_id10 = s._perf_id10
                )" : '';
 
+        return ["(EXISTS (
+                    SELECT 1 FROM {$grade} active_grade
+                    WHERE active_grade._perf_std10 = s._perf_id10
+                      AND active_grade._perf_semestry IN ({$placeholders})
+               ){$recentClause})", $variants];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function activeStudentRows(LegacyTableSet $set, string $latestTerm, bool $includeRecent = true): array
+    {
+        $student = $this->identifier($set->student);
+        [$groupJoin, $groupName] = $this->studentGroupJoin($set);
+        [$current, $bindings] = $this->currentCohortCondition($set, $latestTerm, $includeRecent);
+        $selectFields = $this->studentSelectFields($set, $groupName, $this->citizenIdSql($set));
+
         return $this->rows(
             "SELECT {$selectFields}
              FROM {$student} s
              {$groupJoin}
              WHERE s._perf_id10 IS NOT NULL
-               AND (EXISTS (
-                    SELECT 1 FROM {$grade} active_grade
-                    WHERE active_grade._perf_std10 = s._perf_id10
-                      AND active_grade._perf_semestry IN ({$placeholders})
-               ){$recentClause})
+               AND {$current}
              ORDER BY s._perf_id10 ASC",
             $bindings,
         );

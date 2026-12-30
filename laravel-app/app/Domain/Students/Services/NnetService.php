@@ -2,7 +2,9 @@
 
 namespace App\Domain\Students\Services;
 
+use App\Domain\Students\Models\NnetRosterEntry;
 use App\Domain\Students\Models\Student;
+use App\Domain\Students\Repositories\NnetRosterRepository;
 use App\Domain\Students\Repositories\StudentRepository;
 use App\Domain\Students\Support\StudentAccessScope;
 use App\Domain\Students\Support\StudentIdentityGuard;
@@ -68,9 +70,6 @@ final class NnetService
             $query->where('district_id', $districtId);
         }
 
-        $this->applyTeacherScope($query, $user);
-        $optionsQuery = clone $query;
-
         if ($user->role === 'student') {
             $hasScope = $this->applyStudentScope($query, $user);
             if (! $hasScope) {
@@ -78,9 +77,9 @@ final class NnetService
             }
         }
 
-        if ($user->role === 'teacher' && ! empty($filters['group'])) {
-            $this->applyTeacherScope($query, $user, trim((string) $filters['group']));
-        }
+        $optionsQuery = clone $query;
+        $this->applyTeacherScope($optionsQuery, $user);
+        $this->applyTeacherScope($query, $user, trim((string) ($filters['group'] ?? '')));
 
         if (! empty($filters['education_level'])) {
             $query->where('education_level', (int) $filters['education_level']);
@@ -148,7 +147,11 @@ final class NnetService
             ->all();
 
         if ($user->role === 'teacher') {
-            $availableGroups = array_values(array_unique(array_map(fn (Student $student): string => $student->groupName ?: $student->groupCode, $this->teacherRoster($user))));
+            $roster = $this->teacherReportIndex($user);
+            foreach ($paginator->items() as $record) {
+                $this->setTeacherReportFields($record, $roster);
+            }
+            $availableGroups = array_values(array_unique(array_map(fn (Student|NnetRosterEntry $student): string => $student->groupName ?: $student->groupCode, $roster)));
             sort($availableGroups, SORT_NATURAL | SORT_FLAG_CASE);
         } else {
             $availableGroups = (clone $optionsQuery)
@@ -229,7 +232,7 @@ final class NnetService
         // -----------------------------------------------------------------
         if ($specificLevel !== null) {
             $firstWithSubjects = $records->first(fn (NnetResult $r): bool => ! empty($r->subject_codes));
-            $subjectCodes = $firstWithSubjects?->subject_codes ?? ['411', '412', '413', '414', '415'];
+            $subjectCodes = $firstWithSubjects?->subject_codes ?? $this->defaultSubjectCodes($specificLevel);
             $subjectNames = $firstWithSubjects?->subject_names ?? [];
 
             $subjectStats = [];
@@ -733,7 +736,12 @@ final class NnetService
     public function getRecord(int $id, User $user): NnetResult
     {
         $record = NnetResult::with('district')->findOrFail($id);
-        $this->ensureCanAccessRecord($record, $user);
+        if ($user->role === 'teacher') {
+            abort_unless($user->district_id && (int) $record->district_id === (int) $user->district_id, 403);
+            $this->setTeacherReportFields($record, $this->teacherReportIndex($user));
+        } else {
+            $this->ensureCanAccessRecord($record, $user);
+        }
 
         return $record;
     }
@@ -810,6 +818,13 @@ final class NnetService
     private function resolveDistrictId(mixed $requestedDistrictId, User $user): ?int
     {
         if ($user->role === 'super_admin') {
+            if ($user->relationLoaded('selectedDistrictContext')) {
+                $selected = (int) $user->getRelation('selectedDistrictContext');
+                abort_if($requestedDistrictId !== null && (int) $requestedDistrictId !== $selected, 422, 'กรุณาเลือกอำเภอที่ตรงกับรายงาน');
+
+                return $selected;
+            }
+
             return $requestedDistrictId ? (int) $requestedDistrictId : $user->district_id;
         }
 
@@ -926,6 +941,10 @@ final class NnetService
     private function ensureCanAccessRecord(NnetResult $record, User $user): void
     {
         if ($user->role === 'super_admin') {
+            if ($user->relationLoaded('selectedDistrictContext')) {
+                abort_if((int) $record->district_id !== (int) $user->getRelation('selectedDistrictContext'), 403);
+            }
+
             return;
         }
 
@@ -961,10 +980,14 @@ final class NnetService
         abort(403, 'คุณไม่มีสิทธิ์ในการจัดการข้อมูลนี้');
     }
 
-    /** @return list<Student> */
-    private function teacherRoster(User $user): array
+    /**
+     * Writes always use the current cohort. Historical identities are for reports only.
+     *
+     * @return ($forReport is true ? list<Student|NnetRosterEntry> : list<Student>)
+     */
+    private function teacherRoster(User $user, bool $forReport = false): array
     {
-        $key = $user->id.'|'.$user->district_id.'|'.json_encode($user->assigned_groups);
+        $key = ($forReport ? 'report|' : 'current|').$user->id.'|'.$user->district_id.'|'.json_encode($user->assigned_groups);
         $cached = request()->attributes->get('nnet_teacher_rosters', []);
         if (array_key_exists($key, $cached)) {
             return $cached[$key];
@@ -972,7 +995,11 @@ final class NnetService
         if (! $user->district_id || empty($user->assigned_groups)) {
             return [];
         }
-        $students = array_values(array_filter($this->studentRepository->students([(int) $user->district_id]), fn (Student $student): bool => $student->districtId === (int) $user->district_id));
+        $districtId = (int) $user->district_id;
+        $source = $forReport && $this->studentRepository instanceof NnetRosterRepository
+            ? $this->studentRepository->nnetReportRoster($districtId)
+            : $this->studentRepository->students([$districtId]);
+        $students = array_filter($source, fn (Student|NnetRosterEntry $student): bool => $student->districtId === $districtId);
         $citizens = [];
         $codes = [];
         foreach ($students as $student) {
@@ -984,7 +1011,10 @@ final class NnetService
         }
         $scope = StudentAccessScope::forUser($user);
 
-        $roster = array_values(array_filter($students, function (Student $student) use ($scope, $citizens, $codes): bool {
+        $roster = array_values(array_filter($students, function (Student|NnetRosterEntry $student) use ($scope, $citizens, $codes): bool {
+            if ($student instanceof NnetRosterEntry && $codes[$student->level.'|'.$student->code] !== 1) {
+                return false;
+            }
             $citizen = $this->normalizedCitizen((string) $student->citizenId);
             $unambiguous = $citizen === null ? ($codes[$student->level.'|'.$student->code] ?? 0) === 1 : ($citizens[$student->level.'|'.$citizen] ?? 0) === 1;
 
@@ -998,6 +1028,10 @@ final class NnetService
 
     private function normalizedCitizen(string $value): ?string
     {
+        $value = strtoupper(trim($value));
+        if (str_starts_with($value, 'G')) {
+            return preg_match('/^G[0-9]{12}$/D', $value) === 1 ? $value : null;
+        }
         $digits = preg_replace('/\D+/u', '', $value);
         if ($digits === '' || strlen($digits) > 13) {
             return null;
@@ -1043,25 +1077,49 @@ final class NnetService
         }
     }
 
+    /** @return array<string,Student|NnetRosterEntry> */
+    private function teacherReportIndex(User $user): array
+    {
+        $index = [];
+        foreach ($this->teacherRoster($user, forReport: true) as $student) {
+            $citizen = $this->normalizedCitizen((string) $student->citizenId);
+            $key = $student->level.'|'.($citizen === null ? 'code:'.$student->code : 'citizen:'.$citizen);
+            $index[$key] = $student;
+        }
+
+        return $index;
+    }
+
+    /** @param array<string,Student|NnetRosterEntry> $roster */
+    private function setTeacherReportFields(NnetResult $record, array $roster): void
+    {
+        $prefix = $record->education_level.'|';
+        $student = $roster[$prefix.'citizen:'.$this->normalizedCitizen((string) $record->citizen_id)]
+            ?? $roster[$prefix.'code:'.$record->student_code] ?? null;
+        abort_if($student === null, 403, 'ดูข้อมูลได้เฉพาะผู้เรียนในกลุ่มที่รับผิดชอบ');
+
+        // Display the same group used to authorize and filter this score.
+        $record->group_code = $student->groupCode;
+        $record->group_name = $student->groupName ?: $student->groupCode;
+        $canEdit = ! ($student instanceof NnetRosterEntry) || $student->current;
+        $record->setAttribute('can_edit', $canEdit);
+        if (! $canEdit) {
+            $identifier = (string) $record->citizen_id;
+            $record->citizen_id = strlen($identifier) === 13 ? $identifier[0].'-xxxx-xxxxx-xx-'.substr($identifier, -1) : '';
+        }
+    }
+
     private function applyTeacherScope(Builder $query, User $user, string $group = ''): void
     {
         if ($user->role !== 'teacher') {
             return;
         }
-        $students = array_values(array_filter($this->teacherRoster($user), fn (Student $student): bool => $group === ''
-            || in_array($group, [$student->groupCode, $student->groupName], true)));
-        $identities = [];
-        foreach ($students as $student) {
-            $citizen = $this->normalizedCitizen((string) $student->citizenId);
-            $key = $student->level.'|'.($citizen === null ? 'code:'.$student->code : 'citizen:'.$citizen);
-            $identities[$key][] = $student;
-        }
+
         $levels = [];
-        foreach ($identities as $matches) {
-            if (count($matches) !== 1) {
+        foreach ($this->teacherRoster($user, forReport: true) as $student) {
+            if ($group !== '' && ! in_array($group, [$student->groupCode, $student->groupName], true)) {
                 continue;
             }
-            $student = $matches[0];
             $citizen = $this->normalizedCitizen((string) $student->citizenId);
             $levels[$student->level][$citizen === null ? 'codes' : 'citizens'][] = $citizen ?? $student->code;
         }
@@ -1082,6 +1140,18 @@ final class NnetService
         });
     }
 
+    /** @return list<string> */
+    private function defaultSubjectCodes(int $level): array
+    {
+        $prefix = match ($level) {
+            1 => '11',
+            2 => '21',
+            default => '41',
+        };
+
+        return array_map(fn (int $i): string => $prefix.$i, range(1, 5));
+    }
+
     private function extractSubjectScore(NnetResult $rec, int $idx, ?string $code = null): ?float
     {
         $scores = $rec->subject_scores;
@@ -1095,7 +1165,7 @@ final class NnetService
         }
 
         // 2. Look up by record's own subject_codes at $idx
-        $recCodes = $rec->subject_codes;
+        $recCodes = $rec->subject_codes ?: $this->defaultSubjectCodes((int) $rec->education_level);
         if (is_array($recCodes) && isset($recCodes[$idx])) {
             $recCode = (string) $recCodes[$idx];
             if (isset($scores[$recCode]) && is_numeric($scores[$recCode])) {

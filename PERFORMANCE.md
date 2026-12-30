@@ -1,5 +1,9 @@
 # Performance Audit
 
+## N-NET score history
+
+Each teacher report request resolves the latest successful import for the district. For each education level it reads student identifiers, group membership and a current-cohort flag from the imported tables. It checks uniqueness before group filtering and reuses this roster for the page and filter options. The report avoids loading student profiles, memo files and academic aggregates. Its memory use still scales with the number of students in that batch. Import and edit permissions continue to use the current cohort. No new index or schema change.
+
 ## Admin directory and import status
 
 `GET /api/v1/admin/users` returns 25 accounts per page by default. A role count query supplies the unfiltered totals. Queries with search text count filtered rows separately. The server orders results by role, first name and ID before pagination. The UI waits 350 ms after the last edit before sending a search. Substring and JSON group searches may still scan the authorized rows. No indexes were added.

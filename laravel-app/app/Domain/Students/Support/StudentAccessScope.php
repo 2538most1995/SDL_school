@@ -2,6 +2,7 @@
 
 namespace App\Domain\Students\Support;
 
+use App\Domain\Students\Models\NnetRosterEntry;
 use App\Domain\Students\Models\Student;
 use App\Models\User;
 
@@ -32,7 +33,7 @@ final readonly class StudentAccessScope
         );
     }
 
-    public function allows(Student $student): bool
+    public function allows(Student|NnetRosterEntry $student): bool
     {
         if ($this->role === 'super_admin') {
             return $this->districtId === null || $student->districtId === $this->districtId;

@@ -29,15 +29,16 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { QuerySkeleton, QueryError, EmptyState } from '../../components/QueryState';
 import { getFeatureData, sendFeatureData } from '../api';
 import { downloadExcel } from '../../lib/excel';
-import { useDemoRole } from '../../context/DemoRoleContext';
 import { apiGet } from '../../lib/api';
+import { useSelectedDistrictId } from '../../lib/districtSelection';
 import { useRetainedFilterOptions } from '../../lib/useRetainedFilterOptions';
 import { StudentNnetScoreView } from './StudentNnetScoreView';
 import { Pagination } from '../../components/Pagination';
-import { collectRecordPages, subjectCodesForRecord, type RecordPage } from './recordHelpers';
+import { collectRecordPages, reportSubjectHeaders, subjectCodesForRecord, subjectScoresForReport, type RecordPage } from './recordHelpers';
 
 export interface NnetRecord {
     id: number;
+    can_edit?: boolean;
     district_id: number;
     academic_year: string;
     round: number;
@@ -96,20 +97,32 @@ const STANDARD_SUBJECT_NAMES = [
     'การพัฒนาสังคม',
 ];
 
+type NnetViewer = { id: number; role: string; name: string; username: string; district_id: number | null; assigned_groups?: string[] };
+
 export function NnetReportPage() {
-    const queryClient = useQueryClient();
-    const { role } = useDemoRole();
+    const district = useSelectedDistrictId();
 
     const meQuery = useQuery({
         queryKey: ['auth', 'me'],
-        queryFn: ({ signal }) => apiGet<{ role: string; name: string; username: string }>('/api/v1/me', signal).then((res) => res.data),
+        queryFn: ({ signal }) => apiGet<NnetViewer>('/api/v1/me', signal).then((res) => res.data),
         staleTime: 5 * 60_000,
     });
 
-    const isStudent = role === 'student' || meQuery.data?.role === 'student';
+    if (meQuery.isError) return <QueryError onRetry={() => meQuery.refetch()} />;
+    if (!meQuery.data) return <QuerySkeleton />;
+    const viewer = meQuery.data;
+    const scope = JSON.stringify([viewer.id, viewer.role, viewer.district_id, district, viewer.assigned_groups]);
+
+    return <NnetReport key={scope} scope={scope} viewer={viewer} />;
+}
+
+function NnetReport({ scope, viewer }: { scope: string; viewer: NnetViewer }) {
+    const { role } = viewer;
+    const queryClient = useQueryClient();
+    const isStudent = role === 'student';
 
     const studentProfileQuery = useQuery({
-        queryKey: ['student', 'my-learning', 'profile'],
+        queryKey: ['student', 'my-learning', 'profile', scope],
         queryFn: ({ signal }) => apiGet<{
             name: string;
             code: string;
@@ -123,8 +136,8 @@ export function NnetReportPage() {
 
     // Filters
     const [level, setLevel] = useState<number>(0); // Default to ทุกระดับชั้น
-    const [year, setYear] = useState<string>('2569');
-    const [round, setRound] = useState<number>(1);
+    const [year, setYear] = useState<string>('');
+    const [round, setRound] = useState<number>(0);
     const [statusFilter, setStatusFilter] = useState<string>('');
     const [group, setGroup] = useState<string>('');
     const [search, setSearch] = useState<string>('');
@@ -151,6 +164,7 @@ export function NnetReportPage() {
 
     // Modal States
     const [detailRecord, setDetailRecord] = useState<NnetRecord | null>(null);
+    const detailScores = detailRecord ? subjectScoresForReport(detailRecord) : [];
     const [editingRecord, setEditingRecord] = useState<NnetRecord | null>(null);
     const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
 
@@ -172,7 +186,7 @@ export function NnetReportPage() {
 
     // Queries
     const recordsQuery = useQuery({
-        queryKey: ['nnet', 'records', { isStudent, level, year, round, statusFilter, group, search, page, pageSize }],
+        queryKey: ['nnet', 'records', scope, { level, year, round, statusFilter, group, search, page, pageSize }],
         queryFn: ({ signal }) => getFeatureData<RecordPage<NnetRecord> & {
             available_years: string[];
             available_groups: string[];
@@ -180,7 +194,7 @@ export function NnetReportPage() {
     });
 
     const summaryQuery = useQuery({
-        queryKey: ['nnet', 'summary', { level, year, round, group }],
+        queryKey: ['nnet', 'summary', scope, { level, year, round, group }],
         queryFn: ({ signal }) => {
             const params = new URLSearchParams();
             if (level > 0) params.set('education_level', String(level));
@@ -194,7 +208,12 @@ export function NnetReportPage() {
     });
 
     const items = recordsQuery.data?.items ?? [];
+    const singleExam = level > 0 && !!year && round > 0;
     const summary = summaryQuery.data;
+    const yearOptions = useRetainedFilterOptions(
+        (recordsQuery.data?.available_years ?? []).map((value) => ({ value, label: value })),
+        year,
+    );
     const retainedGroupOptions = useRetainedFilterOptions(
         (recordsQuery.data?.available_groups ?? []).map((value) => ({ value, label: value })),
         group,
@@ -320,12 +339,12 @@ export function NnetReportPage() {
             }
 
             const levelLabel = LEVEL_OPTIONS.find((l) => l.value === level)?.label ?? 'ทุกระดับ';
-            const subHeaders = level === 0
-                ? ['สาระที่ 1', 'สาระที่ 2', 'สาระที่ 3', 'สาระที่ 4', 'สาระที่ 5']
-                : (items[0]?.subject_codes || ['411', '412', '413', '414', '415']);
+            const subHeaders = reportSubjectHeaders(items, singleExam);
 
             const columns = [
                 'ลำดับ',
+                'ปีการศึกษา',
+                'ครั้งที่',
                 'เลขที่นั่งสอบ',
                 'เลขประจำตัวประชาชน',
                 'รหัสนักศึกษา',
@@ -338,9 +357,10 @@ export function NnetReportPage() {
             ];
 
             const rows = items.map((r, idx) => {
-                const subScores = r.subject_scores || {};
                 return [
                     idx + 1,
+                    r.academic_year,
+                    r.round,
                     r.seat_no || '',
                     r.citizen_id,
                     r.student_code || '',
@@ -348,17 +368,13 @@ export function NnetReportPage() {
                     r.education_level_label,
                     r.group_name || '',
                     r.has_score && r.total_score !== null ? r.total_score : '-',
-                    ...[0, 1, 2, 3, 4].map((sIdx) => {
-                        const code = r.subject_codes?.[sIdx];
-                        const score = (code ? subScores[code] : undefined) ?? (subScores as any)[sIdx];
-                        return score !== undefined && score !== null ? score : '-';
-                    }),
+                    ...subjectScoresForReport(r).map((score) => score ?? '-'),
                     r.has_score ? 'มีผลคะแนน' : 'ไม่มีคะแนน',
                 ];
             });
 
             const groupSuffix = group ? `_${group}` : '';
-            downloadExcel(`รายงานผล_N-NET_${levelLabel}_${year}_ครั้งที่${round}${groupSuffix}`, [
+            downloadExcel(`รายงานผล_N-NET_${levelLabel}_${year || 'ทุกปี'}_${round ? `ครั้งที่${round}` : 'ทุกครั้ง'}${groupSuffix}`, [
                 {
                     name: 'ผลการทดสอบ N-NET',
                     columns,
@@ -380,8 +396,8 @@ export function NnetReportPage() {
                 isError={recordsQuery.isError}
                 onRetry={() => recordsQuery.refetch()}
                 studentProfile={studentProfileQuery.data}
-                currentUserName={meQuery.data?.name}
-                currentUserCode={meQuery.data?.username}
+                currentUserName={viewer.name}
+                currentUserCode={viewer.username}
             />
         );
     }
@@ -447,18 +463,21 @@ export function NnetReportPage() {
 
                     <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1">ปีการศึกษา</label>
-                        <input
-                            type="text"
+                        <select
+                            aria-label="ปีการศึกษา"
                             value={year}
                             onChange={(e) => setYear(e.target.value)}
-                            placeholder="เช่น 2569"
                             className="w-full rounded-xl border border-slate-300 p-2 text-sm bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
-                        />
+                        >
+                            <option value="">ทุกปีการศึกษา</option>
+                            {yearOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                        </select>
                     </div>
 
                     <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1">ครั้งที่</label>
                         <select
+                            aria-label="ครั้งที่สอบ"
                             value={round}
                             onChange={(e) => setRound(Number(e.target.value))}
                             className="w-full rounded-xl border border-slate-300 p-2 text-sm bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
@@ -518,13 +537,13 @@ export function NnetReportPage() {
             {summary && (
                 <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
                     <Card className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex flex-col justify-between">
-                        <span className="text-xs font-bold text-slate-500">รายชื่อทั้งหมด</span>
+                        <span className="text-xs font-bold text-slate-500">ผลสอบทั้งหมด</span>
                         <div className="my-2">
                             <div className="text-2xl lg:text-3xl font-black text-slate-900 font-mono">
                                 {summary.total_students.toLocaleString('th-TH')}
                             </div>
                         </div>
-                        <span className="text-xs text-slate-400">คน</span>
+                        <span className="text-xs text-slate-400">รายการ</span>
                     </Card>
 
                     <Card className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex flex-col justify-between">
@@ -537,7 +556,7 @@ export function NnetReportPage() {
                         <span className="text-xs text-slate-400">
                             {summary.total_students > 0
                                 ? `${Math.round((summary.scored_students / summary.total_students) * 100)}% ของทั้งหมด`
-                                : 'คน'}
+                                : 'รายการ'}
                         </span>
                     </Card>
 
@@ -548,7 +567,7 @@ export function NnetReportPage() {
                                 {summary.absent_students.toLocaleString('th-TH')}
                             </div>
                         </div>
-                        <span className="text-xs text-slate-400">คน</span>
+                        <span className="text-xs text-slate-400">รายการ</span>
                     </Card>
 
                     <Card className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex flex-col justify-between">
@@ -660,13 +679,15 @@ export function NnetReportPage() {
             {/* Individual Results Table Panel */}
             <Panel
                 title={`ผลรายบุคคล (${(recordsQuery.data?.total ?? 0).toLocaleString('th-TH')} รายการ)`}
-                description="ข้อมูล N-NET สามารถเพิ่มและแก้ไขได้ แต่ระบบไม่อนุญาตให้ลบข้อมูลรายบุคคลหรือล้างข้อมูลทั้งชุด"
+                description={role === 'teacher'
+                    ? 'แสดงผลสอบของกลุ่มที่รับผิดชอบตามทะเบียนล่าสุด นักศึกษาที่อยู่นอกทะเบียนภาคเรียนปัจจุบันดูคะแนนย้อนหลังได้อย่างเดียว'
+                    : 'ข้อมูล N-NET สามารถเพิ่มและแก้ไขได้ แต่ระบบไม่อนุญาตให้ลบข้อมูลรายบุคคลหรือล้างข้อมูลทั้งชุด'}
                 action={(
                     <div className="flex items-center gap-2">
                         <Button
                             appearance="subtle"
                             icon={<ArrowsClockwise size={16} />}
-                            onClick={() => recordsQuery.refetch()}
+                            onClick={() => { void recordsQuery.refetch(); void summaryQuery.refetch(); }}
                         >
                             รีเฟรช
                         </Button>
@@ -680,8 +701,12 @@ export function NnetReportPage() {
                 ) : items.length === 0 ? (
                     <EmptyState
                         title="ไม่พบข้อมูลผลการทดสอบ N-NET"
-                        description="ลองปรับเงื่อนไขตัวกรอง หรือนำเข้าไฟล์ผลสอบ N-NET จากระบบ"
-                        action={(
+                        description={role === 'teacher' && !viewer.assigned_groups?.length
+                            ? 'ยังไม่ได้รับมอบหมายกลุ่มเรียน กรุณาติดต่อผู้ดูแลอำเภอ'
+                            : activeFilterCount > 0 ? 'ลองล้างตัวกรองเพื่อดูผลสอบทุกปีและทุกครั้ง'
+                            : role === 'teacher' ? 'ยังไม่มีผลสอบที่ตรงกับนักศึกษาในกลุ่มของคุณ กรุณาตรวจสอบทะเบียนและผลสอบกับผู้ดูแลอำเภอ'
+                            : 'นำเข้าไฟล์ผลสอบ N-NET เพื่อเริ่มดูคะแนน'}
+                        action={role !== 'teacher' && (
                             <Link to="/n-net/import">
                                 <Button appearance="primary" icon={<UploadSimple size={18} />}>
                                     นำเข้าข้อมูล N-NET
@@ -695,6 +720,7 @@ export function NnetReportPage() {
                             <thead>
                                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
                                     <th className="p-3 text-center w-12">ลำดับ</th>
+                                    <th className="p-3">ปีการศึกษา / ครั้งที่</th>
                                     <th className="p-3">เลขที่นั่งสอบ</th>
                                     <th className="p-3">เลขประจำตัวประชาชน</th>
                                     <th className="p-3">รหัสนักศึกษา</th>
@@ -704,31 +730,23 @@ export function NnetReportPage() {
                                     <th className="p-3 text-center font-bold text-indigo-700 bg-indigo-50/50">
                                         คะแนนรวม
                                     </th>
-                                    {level === 0 ? (
-                                        ['สาระที่ 1', 'สาระที่ 2', 'สาระที่ 3', 'สาระที่ 4', 'สาระที่ 5'].map((label, idx) => (
-                                            <th key={label} className="p-3 text-center" title={STANDARD_SUBJECT_NAMES[idx]}>
-                                                {label}
-                                            </th>
-                                        ))
-                                    ) : (
-                                        items[0]?.subject_codes?.map((code, idx) => (
-                                            <th key={code} className="p-3 text-center" title={STANDARD_SUBJECT_NAMES[idx]}>
-                                                {code}
-                                            </th>
-                                        ))
-                                    )}
+                                    {reportSubjectHeaders(items, singleExam).map((label, idx) => (
+                                        <th key={label} className="p-3 text-center" title={STANDARD_SUBJECT_NAMES[idx]}>
+                                            {label}
+                                        </th>
+                                    ))}
                                     <th className="p-3 text-center">สถานะ</th>
                                     <th className="p-3 text-center w-28">จัดการ</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
                                 {items.map((r, idx) => {
-                                    const subScores = r.subject_scores || {};
                                     return (
                                         <tr key={r.id} className="hover:bg-slate-50/70">
                                             <td className="p-3 text-center font-mono text-slate-500">
                                                 {((recordsQuery.data?.current_page ?? 1) - 1) * (recordsQuery.data?.page_size ?? pageSize) + idx + 1}
                                             </td>
+                                            <td className="p-3 text-slate-700">{r.academic_year} / {r.round}</td>
                                             <td className="p-3 font-mono text-slate-700">
                                                 {r.seat_no || '-'}
                                             </td>
@@ -768,20 +786,11 @@ export function NnetReportPage() {
                                                     ? r.total_score.toFixed(2)
                                                     : '-'}
                                             </td>
-                                            {[0, 1, 2, 3, 4].map((sIdx) => {
-                                                const code = r.subject_codes?.[sIdx];
-                                                const score = (code ? subScores[code] : undefined) ?? (subScores as any)[sIdx];
-                                                return (
-                                                    <td
-                                                        key={`${r.id}-sub-${sIdx}`}
-                                                        className="p-3 text-center font-mono text-slate-700"
-                                                    >
-                                                        {score !== undefined && score !== null
-                                                            ? Number(score).toFixed(2)
-                                                            : '-'}
-                                                    </td>
-                                                );
-                                            })}
+                                            {subjectScoresForReport(r).map((score, sIdx) => (
+                                                <td key={`${r.id}-sub-${sIdx}`} className="p-3 text-center font-mono text-slate-700">
+                                                    {score !== null ? Number(score).toFixed(2) : '-'}
+                                                </td>
+                                            ))}
                                             <td className="p-3 text-center">
                                                 {r.has_score ? (
                                                     <StatusBadge tone="success">มีผลคะแนน</StatusBadge>
@@ -799,14 +808,16 @@ export function NnetReportPage() {
                                                     >
                                                         <Eye size={17} />
                                                     </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleOpenEditModal(r)}
-                                                        className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50"
-                                                        title="แก้ไขคะแนน"
-                                                    >
-                                                        <PencilSimple size={17} />
-                                                    </button>
+                                                    {r.can_edit !== false && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleOpenEditModal(r)}
+                                                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50"
+                                                            title="แก้ไขคะแนน"
+                                                        >
+                                                            <PencilSimple size={17} />
+                                                        </button>
+                                                    )}
                                                 </div>
                                             </td>
                                         </tr>
@@ -882,8 +893,8 @@ export function NnetReportPage() {
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100">
-                                        {detailRecord.subject_codes?.map((code, idx) => {
-                                            const score = detailRecord.subject_scores?.[code];
+                                        {subjectCodesForRecord(detailRecord.education_level, detailRecord.subject_codes).map((code, idx) => {
+                                            const score = detailScores[idx];
                                             const level = detailRecord.subject_levels?.[code];
                                             const name = detailRecord.subject_names?.[code] ?? STANDARD_SUBJECT_NAMES[idx] ?? `สาระ ${code}`;
                                             return (

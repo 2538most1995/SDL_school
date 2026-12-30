@@ -4,6 +4,28 @@ export function subjectCodesForRecord(level: number, importedCodes?: string[] | 
     return Array.from({ length: 5 }, (_, index) => `${prefix}1${index + 1}`);
 }
 
+type ScoredRecord = {
+    education_level: number;
+    subject_codes?: string[] | null;
+    subject_scores?: Record<string, number | null> | null;
+};
+
+// Imports may use subject codes or positional keys. A zero is an actual score.
+export function subjectScoresForReport(record: ScoredRecord): (number | null)[] {
+    const codes = subjectCodesForRecord(record.education_level, record.subject_codes);
+    const scores = record.subject_scores;
+    return Array.from({ length: 5 }, (_, index) => scores?.[codes[index]] ?? scores?.[index] ?? null);
+}
+
+export function reportSubjectHeaders(records: ScoredRecord[], singleExam: boolean): string[] {
+    const first = records[0]?.subject_codes;
+    if (singleExam && first?.length === 5 && records.every(({ subject_codes }) =>
+        subject_codes?.length === 5 && first.every((code, i) => code === subject_codes[i]))) {
+        return [...first];
+    }
+    return Array.from({ length: 5 }, (_, index) => `สาระที่ ${index + 1}`);
+}
+
 export type RecordPage<T> = { items: T[]; total: number; current_page: number; last_page: number; page_size: number };
 
 export async function collectRecordPages<T extends { id: number }>(loadPage: (page: number) => Promise<RecordPage<T>>): Promise<T[]> {
